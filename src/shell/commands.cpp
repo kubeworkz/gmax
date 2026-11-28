@@ -9,6 +9,7 @@
 #include <exception>
 #include <filesystem>
 #include <limits>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -35,6 +36,7 @@
 #include "core/frontend/sdc.h"
 #include "core/frontend/sdc_constraints.h"
 #include "core/frontend/yosys.h"
+#include "core/pattern/pattern.h"
 #include "core/report/report.h"
 #include "core/sim/fault.h"
 #include "core/version.h"
@@ -71,6 +73,35 @@ std::vector<db::NetId> primary_outputs(const db::DesignDb& database, std::string
         outputs.push_back(found);
     }
     return outputs;
+}
+
+// The drive plane's signal map: the top module's inputs, in declaration order.
+// Clocks are included; the cycle's group, not the vector, decides their value.
+std::vector<db::NetId> primary_inputs(const db::DesignDb& database, std::string& error) {
+    const db::Module* top = db::find_module(database.design(), database.design().top);
+    if (top == nullptr) {
+        error = "top module '" + database.design().top + "' is not defined";
+        return {};
+    }
+
+    const db::FlatNetlist& flat = database.flat();
+    std::vector<db::NetId> inputs;
+    inputs.reserve(top->inputs.size());
+    for (const std::string& name : top->inputs) {
+        db::NetId found = db::kInvalidId;
+        for (db::NetId net = 0; net < flat.net_count(); ++net) {
+            if (database.strings().at(flat.name_id[net]) == name) {
+                found = net;
+                break;
+            }
+        }
+        if (found == db::kInvalidId) {
+            error = "top input '" + name + "' has no flattened net";
+            return {};
+        }
+        inputs.push_back(found);
+    }
+    return inputs;
 }
 
 void print_diagnostics(const std::vector<frontend::Diagnostic>& diagnostics, std::ostream& err) {
@@ -318,11 +349,68 @@ std::string resolve_case_assignments(const db::DesignDb& database,
     return {};
 }
 
+// ADR-010/ADR-013: what a masked run needs to record one pattern. The lists are
+// the design's signal map in declaration order and stay read-only, so the grading
+// workers share them. A run whose mask removed no observation has no context and
+// records no pattern.
+struct PatternContext {
+    std::vector<db::NetId> inputs;
+    std::vector<std::string> input_names;
+    std::vector<db::NetId> observations;
+    std::vector<std::string> observation_names;
+    // The cycle that masked each observation, or pattern::kNoMaskCycle.
+    std::vector<std::uint32_t> mask_cycles;
+    std::uint32_t cycle = 0;
+    std::uint32_t group = 0;
+    std::string capture_hash;
+    std::vector<std::string> masked_domains;
+};
+
+// The fault-free value of a five-value: D reads as 1, DBar as 0, X as unknown.
+sim::Logic4 good_value(const atpg::Logic5 value) {
+    switch (atpg::logic5_good(value)) {
+    case 0:
+        return sim::Logic4::Zero;
+    case 1:
+        return sim::Logic4::One;
+    default:
+        return sim::Logic4::X;
+    }
+}
+
+pattern::Pattern record_pattern(const PatternContext& context, const std::uint32_t id,
+                                const sim::Fault& fault, std::string fault_name,
+                                const std::span<const atpg::Logic5> values) {
+    pattern::Pattern out;
+    out.id = id;
+    out.fault = fault;
+    out.fault_name = std::move(fault_name);
+    out.cycle = context.cycle;
+    out.group = context.group;
+    out.drive.reserve(context.inputs.size());
+    for (std::size_t index = 0; index < context.inputs.size(); ++index) {
+        const db::NetId net = context.inputs[index];
+        const atpg::Logic5 value = net < values.size() ? values[net] : atpg::Logic5::X;
+        out.drive.push_back({context.input_names[index], good_value(value)});
+    }
+    out.observations.reserve(context.observations.size());
+    for (std::size_t index = 0; index < context.observations.size(); ++index) {
+        const db::NetId net = context.observations[index];
+        const atpg::Logic5 value = net < values.size() ? values[net] : atpg::Logic5::X;
+        out.observations.push_back(
+            {context.observation_names[index], good_value(value), context.mask_cycles[index]});
+    }
+    return out;
+}
+
 struct FaultGrade {
     atpg::PodemStatus status = atpg::PodemStatus::Aborted;
     std::size_t decisions = 0;
     std::size_t backtracks = 0;
     bool sat_fallback = false;
+    // The pattern this fault's PODEM vector produced, when the run records patterns
+    // and PODEM, not the SAT closer, detected it. A SAT detection has no model.
+    std::optional<pattern::Pattern> pattern;
 };
 
 // Grades one fault: PODEM first, then the SAT closer only for a budget abort.
@@ -331,7 +419,9 @@ struct FaultGrade {
 FaultGrade grade_fault(const db::FlatNetlist& netlist, const sim::Fault& fault,
                        const std::span<const db::NetId> observables,
                        const atpg::PodemBudget& budget,
-                       const std::span<const db::CaseAssignment> constraints) {
+                       const std::span<const db::CaseAssignment> constraints,
+                       const PatternContext* pattern_context, const std::uint32_t fault_id,
+                       std::string fault_name) {
     const auto fault_start = std::chrono::steady_clock::now();
     const atpg::PodemResult result =
         atpg::run_podem(netlist, fault, observables, budget, constraints);
@@ -373,6 +463,13 @@ FaultGrade grade_fault(const db::FlatNetlist& netlist, const sim::Fault& fault,
                 grade.sat_fallback = true;
             }
         }
+    }
+    // Only PODEM returns a vector; a SAT detection resolved an abort and carries no
+    // model, so it records no pattern.
+    if (grade.status == atpg::PodemStatus::Detected && pattern_context != nullptr &&
+        !result.values.empty()) {
+        grade.pattern =
+            record_pattern(*pattern_context, fault_id, fault, std::move(fault_name), result.values);
     }
     return grade;
 }
@@ -527,6 +624,45 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
     const std::vector<db::NetId>& graded_observables = capture_mask.observables;
     const bool mask_applied = graded_observables.size() != observables.size();
 
+    // ADR-010/ADR-013: a masked run records one pattern per detected fault, so the
+    // mask is on the pattern IR's cycle and observation instead of being known only
+    // from the run that applied it. A combinational grade compares in the procedure's
+    // last cycle, and the drive pair comes from the design's own signal map.
+    std::optional<PatternContext> pattern_context;
+    if (mask_applied) {
+        PatternContext context;
+        std::string primary_input_error;
+        context.inputs = primary_inputs(database, primary_input_error);
+        if (!primary_input_error.empty()) {
+            err << "gmax: " << primary_input_error << "\n";
+            return ExitCode::Design;
+        }
+        context.cycle = capture_procedure.cycles.empty()
+                            ? 0
+                            : static_cast<std::uint32_t>(capture_procedure.cycles.size() - 1);
+        context.group = 0;
+        context.capture_hash = report::hex32(gmax::dft::capture_hash(capture_procedure));
+        context.masked_domains = capture_mask.domains;
+        context.input_names.reserve(context.inputs.size());
+        for (const db::NetId net : context.inputs) {
+            context.input_names.push_back(net_name(database, net));
+        }
+        context.observations = observables;
+        context.observation_names.reserve(context.observations.size());
+        context.mask_cycles.assign(context.observations.size(), pattern::kNoMaskCycle);
+        for (const db::NetId net : context.observations) {
+            context.observation_names.push_back(net_name(database, net));
+        }
+        for (const gmax::dft::CaptureMaskedObservation& masked : capture_mask.masked) {
+            for (std::size_t index = 0; index < context.observations.size(); ++index) {
+                if (context.observations[index] == masked.net) {
+                    context.mask_cycles[index] = masked.cycle;
+                }
+            }
+        }
+        pattern_context = std::move(context);
+    }
+
     atpg::FaultListFile faults;
     const db::Status read = atpg::read_faults(faults_path, database, faults);
     if (!read.ok()) {
@@ -548,7 +684,10 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         for (std::size_t index = begin; index < end; ++index) {
             try {
                 grades[index] = grade_fault(database.flat(), faults.collapsed[index],
-                                            graded_observables, budget, case_assignments);
+                                            graded_observables, budget, case_assignments,
+                                            pattern_context ? &*pattern_context : nullptr,
+                                            static_cast<std::uint32_t>(index),
+                                            net_name(database, faults.collapsed[index].net));
             } catch (...) {
                 grade_errors[index] = std::current_exception();
             }
@@ -606,10 +745,10 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         // detected with those observations restored: that re-grade is the proof the
         // mask, not redundancy, removed it. A masked fault counts inside `untestable`
         // and never as aborted, so the coverage denominators do not move.
-        const bool is_masked =
-            mask_applied && grade.status != atpg::PodemStatus::Detected &&
-            grade_fault(database.flat(), fault, observables, budget, case_assignments).status ==
-                atpg::PodemStatus::Detected;
+        const bool is_masked = mask_applied && grade.status != atpg::PodemStatus::Detected &&
+                               grade_fault(database.flat(), fault, observables, budget,
+                                           case_assignments, nullptr, 0, std::string())
+                                       .status == atpg::PodemStatus::Detected;
         if (is_masked) {
             ++masked;
             ++untestable;
@@ -638,6 +777,20 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         out << "fault " << fault.net << ' ' << (fault.stuck == sim::StuckValue::One ? '1' : '0')
             << ": " << status_name << " decisions=" << grade.decisions
             << " backtracks=" << grade.backtracks << (grade.sat_fallback ? " [sat]" : "") << '\n';
+    }
+
+    // One pattern per detected fault, in collapsed-fault order, so the set is the
+    // same whatever order the workers finished in.
+    pattern::PatternSet pattern_set;
+    if (pattern_context) {
+        pattern_set.capture_hash = pattern_context->capture_hash;
+        pattern_set.masked_domains = pattern_context->masked_domains;
+        pattern_set.patterns.reserve(grade_count);
+        for (FaultGrade& grade : grades) {
+            if (grade.pattern) {
+                pattern_set.patterns.push_back(std::move(*grade.pattern));
+            }
+        }
     }
 
     report::CoverageSummary summary;
@@ -685,6 +838,9 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
     out << "aborted: " << aborted << "\n";
     out << "backtracks: " << backtracks << "\n";
     out << "decisions: " << decisions << "\n";
+    if (pattern_context) {
+        out << "patterns: " << pattern_set.patterns.size() << "\n";
+    }
     out << "coverage raw: " << summary.raw_detected << '/' << summary.raw << "\n";
     out << "coverage collapsed: " << summary.detected << '/' << summary.collapsed << "\n";
     out << "coverage testable: " << summary.detected << '/' << (summary.detected + summary.aborted)
@@ -773,6 +929,20 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
             return ExitCode::Design;
         }
 
+        std::filesystem::path patterns_path;
+        std::string patterns_text;
+        if (pattern_context) {
+            patterns_path = std::filesystem::path(report_directory) / "patterns.json";
+            patterns_text = report::patterns_json(pattern_set);
+            const db::Status patterns_status =
+                report::write_text(patterns_path.string(), patterns_text);
+            if (!patterns_status.ok()) {
+                err << "gmax: cannot write pattern report '" << patterns_path.string()
+                    << "': " << patterns_status.message() << "\n";
+                return ExitCode::Design;
+            }
+        }
+
         report::RunManifest manifest;
         manifest.tool_version = std::string(version());
         manifest.design = database.design().top;
@@ -782,6 +952,11 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         manifest.netlist_hash = faults.header.netlist_hash;
         manifest.fault_list_hash = faults.header.fault_list_hash;
         manifest.coverage_hash = db::crc32(coverage_text);
+        if (pattern_context) {
+            manifest.patterns_path = patterns_path.string();
+            manifest.patterns_hash = db::crc32(patterns_text);
+            manifest.pattern_count = pattern_set.patterns.size();
+        }
         // ADR-012: constraints are a run input with their own identity. The SDC
         // path is provenance only and is never part of the hash.
         manifest.constraints_status = constraints_status;
@@ -801,6 +976,9 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
             err << "gmax: cannot write run manifest '" << manifest_path.string()
                 << "': " << manifest_status.message() << '\n';
             return ExitCode::Design;
+        }
+        if (pattern_context) {
+            out << "pattern report: '" << patterns_path.string() << "'" << "\n";
         }
         out << "coverage report: '" << coverage_path.string() << "'\n";
         out << "run manifest: '" << manifest_path.string() << "'\n";

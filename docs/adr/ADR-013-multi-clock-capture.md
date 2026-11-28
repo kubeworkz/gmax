@@ -83,16 +83,27 @@ later cycles read. That value is usable in exactly two ways:
   distinguish "cannot be tested" from "chose to mask" as 9.7 requires.
 
 Anything else is refused (section 4). A mask is recorded in the pattern IR
-(ADR-010) on the cycle and observation it applies to, so replay reproduces it
-exactly.
+(ADR-010) on the cycle and observation it applies to: a pattern carries the cycle
+and group of its compare frame, the input drive, and every observation with its
+expected value and, where the mask applies, the cycle that forced it to X, so a
+replay drops the comparison instead of inventing a value for it.
 
 A masked domain is applied to the run's observation points: every observation
 its state elements reach through combinational logic is forced X, and a fault is
 counted `masked` when it is detected with those observations restored and not
 without them. `masked` sits inside `untestable` in both the collapsed and the raw
 counts, so no coverage denominator moves, and the per-fault list names `masked`
-where an untestable fault names `untestable`. Recording the mask on the pattern
-IR's cycle and observation is part of the pattern IR's own slice.
+where an untestable fault names `untestable`.
+
+That record is the pattern IR's smallest slice: one combinational compare frame
+per detected fault, carrying cycle, group, drive, mask and observation, written
+only for a run whose mask removed an observation. Two limits are deliberate. A
+pattern carries no state seeding, so a detection that reads a state element's
+output -- which is every surviving detection of a masked sequential run -- is
+recorded as the claim the run made, not yet as a vector a state-seeded replay can
+reproduce; scan frames in ADR-010 close that. A fault the SAT closer resolved has
+no model and therefore no pattern. Both are follow-ups rather than silent gaps:
+the set carries only the faults PODEM produced a vector for.
 
 ### 3. Per-group timing sets
 
@@ -180,6 +191,10 @@ The coverage and manifest reports gain one `capture` object inside the existing
   and the CRC32 of its bytes, or null when the run had none and the procedure
   was derived. A masked run is auditable from its own report, because the
   declaration that excuses it is named there.
+- In the manifest only, `patterns`: the pattern report a masked run wrote, as
+  its path, the CRC32 of its bytes and the pattern count. It is absent when the
+  mask removed no observation, and the schema version stays where it is because
+  the field is additive and no reader may treat its absence as an error.
 
 The procedure payload is canonical: cycles in order, groups in edge order,
 clocks sorted bytewise within a group, numeric fields in one canonical decimal

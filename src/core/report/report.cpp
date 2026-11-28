@@ -226,6 +226,75 @@ std::string coverage_json(const CoverageReport& report) {
     return out.str();
 }
 
+namespace {
+
+std::string_view logic4_token(const sim::Logic4 value) {
+    switch (value) {
+    case sim::Logic4::Zero:
+        return "0";
+    case sim::Logic4::One:
+        return "1";
+    case sim::Logic4::X:
+        return "x";
+    case sim::Logic4::Z:
+        return "z";
+    }
+    return "x";
+}
+
+}  // namespace
+
+std::string patterns_json(const pattern::PatternSet& set) {
+    std::ostringstream out;
+    out << "{\"schema\":\"gmax-patterns-1\"";
+    out << ",\"capture\":{\"hash\":\"" << set.capture_hash << "\",\"masked_domains\":[";
+    for (std::size_t index = 0; index < set.masked_domains.size(); ++index) {
+        if (index != 0) {
+            out << ',';
+        }
+        out << json_string(set.masked_domains[index]);
+    }
+    out << "]}";
+    out << ",\"patterns\":[";
+    for (std::size_t index = 0; index < set.patterns.size(); ++index) {
+        const pattern::Pattern& pattern = set.patterns[index];
+        if (index != 0) {
+            out << ',';
+        }
+        out << "{\"id\":" << pattern.id << ",\"fault\":{\"net\":" << pattern.fault.net
+            << ",\"name\":" << json_string(pattern.fault_name)
+            << ",\"stuck\":" << (pattern.fault.stuck == sim::StuckValue::One ? 1 : 0) << '}';
+        out << ",\"cycle\":" << pattern.cycle << ",\"group\":" << pattern.group;
+        out << ",\"drive\":[";
+        for (std::size_t drive = 0; drive < pattern.drive.size(); ++drive) {
+            if (drive != 0) {
+                out << ',';
+            }
+            out << "{\"name\":" << json_string(pattern.drive[drive].name) << ",\"value\":\""
+                << logic4_token(pattern.drive[drive].value) << "\"}";
+        }
+        out << "],\"observations\":[";
+        for (std::size_t point = 0; point < pattern.observations.size(); ++point) {
+            const pattern::PatternObservation& observation = pattern.observations[point];
+            if (point != 0) {
+                out << ',';
+            }
+            out << "{\"name\":" << json_string(observation.name) << ",\"expected\":\""
+                << logic4_token(observation.expected) << "\""
+                << ",\"masked\":";
+            if (observation.masked_cycle == pattern::kNoMaskCycle) {
+                out << "null";
+            } else {
+                out << "{\"cycle\":" << observation.masked_cycle << '}';
+            }
+            out << '}';
+        }
+        out << "]}";
+    }
+    out << "]}";
+    return out.str();
+}
+
 std::string manifest_json(const RunManifest& manifest) {
     const CoverageSummary& summary = manifest.summary;
     std::ostringstream out;
@@ -267,6 +336,13 @@ std::string manifest_json(const RunManifest& manifest) {
     out << "}}";
     out << ",\"coverage\":{\"path\":" << json_string(manifest.coverage_path) << ",\"hash\":\""
         << hex32(manifest.coverage_hash) << "\",\"algorithm\":\"crc32\"}";
+    // ADR-013 section 6: only a run whose capture mask removed an observation writes
+    // a pattern report, so the object is absent rather than empty everywhere else.
+    if (!manifest.patterns_path.empty()) {
+        out << ",\"patterns\":{\"path\":" << json_string(manifest.patterns_path) << ",\"hash\":\""
+            << hex32(manifest.patterns_hash)
+            << "\",\"algorithm\":\"crc32\",\"count\":" << manifest.pattern_count << '}';
+    }
     out << ",\"options\":{\"max_backtracks\":" << manifest.budget.max_backtracks
         << ",\"max_time_ms\":" << manifest.budget.max_time_ms << ",\"threads\":" << manifest.threads
         << ",\"seed\":0}";

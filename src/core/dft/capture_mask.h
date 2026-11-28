@@ -21,6 +21,17 @@ namespace gmax::dft {
 // because the model reads each one as a free value -- PODEM blocks propagation
 // through it and the SAT miter leaves it unconstrained -- so nothing beyond it
 // depends on the masked value inside one frame.
+// One observation the mask forces to X: the net and the capture cycle whose
+// masked domain reaches it. A pattern records both, because ADR-013 section 2
+// attaches the mask to the cycle and observation it applies to.
+struct CaptureMaskedObservation {
+    db::NetId net = db::kInvalidId;
+    std::uint32_t cycle = 0;
+
+    friend bool operator==(const CaptureMaskedObservation&,
+                           const CaptureMaskedObservation&) = default;
+};
+
 struct CaptureMask {
     // The domains a non-final cycle captures and declares masked, bytewise sorted
     // and unique. Empty when no cycle masks anything.
@@ -28,6 +39,10 @@ struct CaptureMask {
     // `observables` without the nets the mask forces to X, in the caller's order.
     // Equal to `observables` when `domains` is empty.
     std::vector<db::NetId> observables;
+    // The removed observations, in `observables` order, with the earliest cycle
+    // that masks each one. Empty when `domains` is empty or the mask reaches no
+    // observation point.
+    std::vector<CaptureMaskedObservation> masked;
 };
 
 // The mask the procedure applies to `observables`: its masked domains and the

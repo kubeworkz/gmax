@@ -241,3 +241,13 @@ gmax_set_warnings(capture_mask_test)
 gmax_set_sanitizers(capture_mask_test)
 
 add_test(NAME capture_mask COMMAND capture_mask_test)
+
+add_executable(pattern_test
+  pattern_test.cpp)
+
+target_link_libraries(pattern_test PRIVATE gmax_core)
+
+gmax_set_warnings(pattern_test)
+gmax_set_sanitizers(pattern_test)
+
+add_test(NAME pattern COMMAND pattern_test)

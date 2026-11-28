@@ -151,3 +151,44 @@ file(READ "${WORK_DIR}/masked-repeat/coverage.json" repeat_coverage)
 if(NOT repeat_coverage STREQUAL masked_coverage)
     message(FATAL_ERROR "the masked coverage is not deterministic")
 endif()
+
+# 4. ADR-010/ADR-013: the mask is recorded on the pattern IR, not only in the run
+#    that applied it. A masked run writes one pattern per detected fault -- here the
+#    surviving q_b detection -- with the frame's cycle and group, the drive plane,
+#    and every observation carrying its expected value and the cycle that masked it.
+#    An unmasked run writes no pattern report, so the manifest schema stays where it
+#    is and the field is simply absent.
+check_contains("${RUN_OUT}" "patterns: 1" "masked pattern count")
+if(NOT EXISTS "${WORK_DIR}/masked-report/patterns.json")
+    message(FATAL_ERROR "the masked run wrote no patterns.json")
+endif()
+file(READ "${WORK_DIR}/masked-report/patterns.json" masked_patterns)
+check_contains("${masked_patterns}" [=["schema":"gmax-patterns-1"]=] "pattern schema")
+check_contains("${masked_patterns}" [=["masked_domains":["clk_a"]=] "pattern masked domain")
+check_contains("${masked_patterns}" [=["cycle":1,"group":0]=] "pattern frame")
+check_contains("${masked_patterns}" [=["name":"q_a0","expected":"x","masked":{"cycle":0}}]=]
+    "a masked observation keeps the cycle that masked it")
+check_contains("${masked_patterns}" [=["name":"q_b","expected":"1","masked":null}]=]
+    "the surviving observation keeps its expected value")
+check_absent("${masked_patterns}" [=["name":"n_a0"]=] "a masked fault is not a pattern's fault")
+string(REGEX MATCHALL [=["fault":\{"net":]=] pattern_faults "${masked_patterns}")
+list(LENGTH pattern_faults pattern_fault_count)
+if(NOT pattern_fault_count EQUAL 1)
+    message(FATAL_ERROR "expected one pattern, found ${pattern_fault_count}")
+endif()
+
+# The pattern report is an output of the run, so the manifest names it and hashes it.
+check_contains("${masked_manifest}" [=["patterns":{"path":]=] "manifest pattern report")
+check_contains("${masked_manifest}" [=["algorithm":"crc32","count":1}]=] "manifest pattern count")
+
+# Determinism: the repeat run in section 3 wrote the same bytes.
+file(READ "${WORK_DIR}/masked-repeat/patterns.json" repeat_patterns)
+if(NOT repeat_patterns STREQUAL masked_patterns)
+    message(FATAL_ERROR "the masked pattern report is not deterministic")
+endif()
+
+# The unmasked run declares no mask, so it records no pattern and no manifest field.
+if(EXISTS "${WORK_DIR}/plain-report/patterns.json")
+    message(FATAL_ERROR "an unmasked run wrote a patterns.json")
+endif()
+check_absent("${plain_manifest}" [=["patterns":]=] "an unmasked manifest has no pattern field")

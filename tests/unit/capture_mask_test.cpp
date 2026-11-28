@@ -162,6 +162,11 @@ void test_mask_reaches_combinational_observations() {
            "only the observations the domain reaches are masked");
     expect(mask.observables.size() == observations.all.size() - 2,
            "the mask removes exactly two observation points");
+    // The mask records where it applied, not only what survived: ADR-013 section 2
+    // puts it on the cycle and the observation a pattern carries.
+    expect(mask.masked == (std::vector<dft::CaptureMaskedObservation>{{observations.q_a, 0},
+                                                                      {observations.q_m, 0}}),
+           "the removed observations keep the cycle that masked them");
 }
 
 void test_scanned_procedure_leaves_observations() {
@@ -171,6 +176,7 @@ void test_scanned_procedure_leaves_observations() {
         sequence(), database.constraints(), database.flat(), database.strings(), observations.all);
     expect(mask.domains.empty(), "no cycle masks anything");
     expect(mask.observables == observations.all, "an unmasked run keeps every observation");
+    expect(mask.masked.empty(), "an unmasked run records no masked observation");
 }
 
 void test_final_cycle_and_unpulsed_entries() {

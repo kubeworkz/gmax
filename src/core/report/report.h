@@ -10,6 +10,7 @@
 #include "core/atpg/sat.h"
 #include "core/db/constraints.h"
 #include "core/db/status.h"
+#include "core/pattern/pattern.h"
 #include "core/sim/fault.h"
 
 namespace gmax::report {
@@ -124,6 +125,13 @@ std::vector<std::string> enforced_constructs(bool case_analysis, const CaptureRe
 // repeated runs byte-identical.
 std::string coverage_json(const CoverageReport& report);
 
+// ADR-010's pattern IR as a masked run recorded it: one compare frame per
+// detected fault, carrying the cycle and group it compares in, the input drive,
+// and every observation with its expected value and the cycle that masked it
+// (ADR-013 section 2). Built by hand like the coverage report, so a repeated run
+// writes the same bytes.
+std::string patterns_json(const pattern::PatternSet& set);
+
 struct RunManifest {
     std::string tool_version;
     std::string design;
@@ -133,6 +141,13 @@ struct RunManifest {
     std::uint32_t netlist_hash = 0;
     std::uint32_t fault_list_hash = 0;
     std::uint32_t coverage_hash = 0;
+    // ADR-013 section 6: the pattern report a masked run wrote, as its path, the
+    // CRC32 of its bytes and the pattern count. Empty when the mask removed no
+    // observation, which the manifest writes as no `patterns` object at all; the
+    // field is additive, so the schema version stays where it is.
+    std::string patterns_path;
+    std::uint32_t patterns_hash = 0;
+    std::size_t pattern_count = 0;
     // ADR-012: constraints are an input to the run, with their own hash and the
     // provenance path of the SDC that produced them.
     std::string constraints_path;
