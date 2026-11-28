@@ -251,3 +251,11 @@ gmax_set_warnings(pattern_test)
 gmax_set_sanitizers(pattern_test)
 
 add_test(NAME pattern COMMAND pattern_test)
+
+add_executable(pattern_replay_fixture
+  pattern_replay_fixture.cpp)
+
+target_link_libraries(pattern_replay_fixture PRIVATE gmax_core)
+
+gmax_set_warnings(pattern_replay_fixture)
+gmax_set_sanitizers(pattern_replay_fixture)

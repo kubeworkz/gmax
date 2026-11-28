@@ -149,6 +149,17 @@ add_test(NAME cli.capture-mask
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-capture-mask
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/capture_mask.cmake)
 
+# ADR-010/ADR-013: a masked run's pattern report replays through the scalar
+# simulator against its unmasked observations, and a pattern that needs a state
+# seed fails the check loudly instead of passing as a replayable vector.
+add_test(NAME cli.pattern-replay
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:capture_refusal_fixture>
+    -DREPLAY_BINARY=$<TARGET_FILE:pattern_replay_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-pattern-replay
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/pattern_replay.cmake)
+
 # WP-011's benchmark exit check: the pinned Yosys frontend, fault collapse, and
 # PODEM are exercised on the real ISCAS'85 netlists, including the coverage
 # denominators, hashes, manifest, and repeated-run report determinism.

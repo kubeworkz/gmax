@@ -10,10 +10,15 @@
 //   full-scan     the same design with all eight scanned, so that procedure grades;
 //   masking       the full-scan design plus one clk_b element nothing reads, so a
 //                 run can mask clk_a and have a genuinely untestable fault beside
-//                 the masked ones.
+//                 the masked ones;
+//   masked-combinational
+//                 a masked clk_a element beside a fault fed only by the primary
+//                 inputs, so the surviving pattern can be replayed from the drive
+//                 plane instead of needing a state seed.
 //
 // usage: capture_refusal_fixture
-//            <no-clock|boundary|partial-scan|full-scan|masking> <output.dfdb> <output.faults>
+//            <no-clock|boundary|partial-scan|full-scan|masking|masked-combinational>
+//            <output.dfdb> <output.faults>
 
 #include <cstdint>
 #include <iostream>
@@ -66,14 +71,14 @@ db::ConstraintClock clock(const std::string& name, const double period) {
 int main(int argc, char** argv) {
     if (argc != 4) {
         std::cerr << "usage: capture_refusal_fixture "
-                     "<no-clock|boundary|partial-scan|full-scan|masking> "
+                     "<no-clock|boundary|partial-scan|full-scan|masking|masked-combinational> "
                      "<output.dfdb> <output.faults>"
                   << std::endl;
         return 1;
     }
     const std::string mode = argv[1];
     if (mode != "no-clock" && mode != "boundary" && mode != "partial-scan" && mode != "full-scan" &&
-        mode != "masking") {
+        mode != "masking" && mode != "masked-combinational") {
         std::cerr << "unknown mode '" << mode << "'" << std::endl;
         return 1;
     }
@@ -89,7 +94,21 @@ int main(int argc, char** argv) {
         gate(db::GateType::And2, "g_and", {"a", "b"}, "n1"),
     };
     const bool scan_design = mode == "partial-scan" || mode == "full-scan" || mode == "masking";
-    if (mode == "boundary") {
+    const bool comb_mask = mode == "masked-combinational";
+    if (comb_mask) {
+        // A masked clk_a element beside a detection that reads only the primary
+        // inputs: the surviving pattern replays from the drive plane, which is the
+        // property the sequential `masking` design cannot offer.
+        top.inputs = {"clk_a", "clk_b", "a", "b"};
+        top.outputs = {"q_a0", "q_c"};
+        top.gates = {
+            gate(db::GateType::ScanCell, "ff_a0", {"a", "clk_a"}, "n_a0"),
+            gate(db::GateType::Buf, "g_a0", {"n_a0"}, "q_a0"),
+            gate(db::GateType::And2, "g_c", {"a", "b"}, "n_c"),
+            gate(db::GateType::Buf, "g_qc", {"n_c"}, "q_c"),
+            gate(db::GateType::ScanCell, "ff_dead", {"a", "clk_b"}, "n_dead"),
+        };
+    } else if (mode == "boundary") {
         // clk_a clocks the only state-holding gate; clk_b clocks nothing.
         top.gates.push_back(gate(db::GateType::Dff, "ff", {"n1", "clk_a"}, "q"));
         top.gates.push_back(gate(db::GateType::Buf, "g_y", {"q"}, "y"));
@@ -145,7 +164,13 @@ int main(int argc, char** argv) {
     }
 
     std::vector<db::NetId> nets;
-    if (scan_design) {
+    if (comb_mask) {
+        // `n_a0` is masked away, `n_c` is fed only by the primary inputs, `n_dead`
+        // an element nothing reads, and `q_a0` a primary output whose own fault no
+        // run can detect, so every outcome is distinguishable.
+        nets = {net_named(database, "n_a0"), net_named(database, "n_c"),
+                net_named(database, "n_dead"), net_named(database, "q_a0")};
+    } else if (scan_design) {
         nets = {net_named(database, "q_a0"), net_named(database, "n_a0"),
                 net_named(database, "q_b")};
         if (mode == "masking") {

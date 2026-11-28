@@ -25,6 +25,7 @@ add_library(gmax_core STATIC
   frontend/sdc_constraints.cpp
   frontend/yosys.cpp
   frontend/yosys_recipe.cpp
+  pattern/replay.cpp
   report/report.cpp
   sim/fault.cpp
   sim/logic.cpp)
