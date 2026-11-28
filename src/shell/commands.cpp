@@ -503,15 +503,18 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
     // during argument handling, where a later refusal would leave it behind. Only a path
     // that can never hold the reports is rejected here, and that check creates nothing.
     if (write_reports) {
-        std::error_code directory_error;
-        const std::filesystem::file_status report_status =
-            std::filesystem::status(report_directory, directory_error);
-        const std::filesystem::file_type report_type = report_status.type();
-        if (report_type != std::filesystem::file_type::not_found &&
-            report_type != std::filesystem::file_type::none &&
-            !std::filesystem::is_directory(report_status)) {
+        // ADR-013 s4: validate up front but create only when reports are
+        // written, so a refusing run leaves nothing behind.
+        std::error_code probe_error;
+        const bool exists = std::filesystem::exists(report_directory, probe_error);
+        if (probe_error) {
             err << "gmax: cannot use report directory '" << report_directory
-                << "': not a directory\n";
+                << "': " << probe_error.message() << '\n';
+            return ExitCode::Design;
+        }
+        if (exists && !std::filesystem::is_directory(report_directory, probe_error)) {
+            err << "gmax: cannot use report directory '" << report_directory
+                << "': " << (probe_error ? probe_error.message() : "not a directory") << '\n';
             return ExitCode::Design;
         }
     }
