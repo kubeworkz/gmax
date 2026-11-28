@@ -104,8 +104,9 @@ recorded as the claim the run made, not yet as a vector a state-seeded replay ca
 reproduce. A replay check enforces the distinction instead of leaving it in prose:
 it drives the recorded inputs through the scalar simulator and compares only the
 unmasked observations, passes for a detection the drive plane determines, and
-fails with `needs state seeding` for one that reads a state element's output. Scan
-frames in ADR-010 close that. A fault the SAT closer resolved has
+fails with `needs state seeding` when the drive leaves an unmasked observation
+unknown -- the fault site or only the observation can be behind the state element.
+Scan frames in ADR-010 close that. A fault the SAT closer resolved has
 no model and therefore no pattern. Both are follow-ups rather than silent gaps:
 the set carries only the faults PODEM produced a vector for.
 

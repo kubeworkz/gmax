@@ -14,8 +14,10 @@ namespace gmax::pattern {
 // run assumed a seeded value the record does not carry.
 enum class ReplayStatus : std::uint8_t {
     Detected,
-    // The drive leaves the fault site unknown and that site is a state element's
-    // output: the pattern is a claim that needs a state seed, not a broken vector.
+    // The drive leaves an unmasked observation unknown. That is the value a state
+    // seed supplies, whether the fault itself sits behind a state element or only
+    // the observation does, so the pattern is a claim still missing a seed rather
+    // than a broken vector.
     NeedsStateSeeding,
     // The drive is complete at the fault site but the recorded fault is not
     // detected at an unmasked observation, or an expected value disagrees.

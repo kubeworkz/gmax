@@ -97,3 +97,42 @@ check_contains("${seq_replay_err}" "fault n_b: needs state seeding"
     "the sequential pattern names the missing seed")
 check_contains("${seq_replay_err}" "this pattern IR slice records none"
     "the replay explains the documented limit")
+
+# 3. A pattern whose fault sits on primary-input logic but whose only unmasked
+#    observation is a state element's output. The fault site is known from the
+#    drive, so a fault-site test called this `undetected`; the record cannot
+#    compare q_d without seeding the flop, so the replay must say so. The pattern
+#    is hand-written because the structural engine stops at a state element and
+#    cannot produce this shape until scan frames exist.
+execute_process(
+    COMMAND "${FIXTURE_BINARY}" masked-crossing "${WORK_DIR}/crossing.dfdb"
+            "${WORK_DIR}/crossing.faults"
+    RESULT_VARIABLE crossing_fixture
+    OUTPUT_VARIABLE crossing_fixture_out
+    ERROR_VARIABLE crossing_fixture_err)
+if(NOT "${crossing_fixture}" STREQUAL "0")
+    message(FATAL_ERROR "masked crossing fixture failed: ${crossing_fixture_err}${crossing_fixture_out}")
+endif()
+run_atpg("${WORK_DIR}/crossing.dfdb" "${WORK_DIR}/crossing.faults" "${WORK_DIR}/crossing-report")
+check_contains("${RUN_OUT}" "patterns: 0" "the crossing design has no detectable fault")
+file(WRITE "${WORK_DIR}/crossing-pattern.json"
+    "{\"schema\":\"gmax-patterns-1\",\"capture\":{\"hash\":\"00000000\","
+    "\"masked_domains\":[\"clk_a\"]},\"patterns\":[{\"id\":1,"
+    "\"fault\":{\"name\":\"n_d\",\"stuck\":0},\"cycle\":1,\"group\":0,"
+    "\"drive\":[{\"name\":\"clk_a\",\"value\":\"x\"},{\"name\":\"clk_b\",\"value\":\"x\"},"
+    "{\"name\":\"a\",\"value\":\"1\"},{\"name\":\"b\",\"value\":\"1\"}],"
+    "\"observations\":[{\"name\":\"q_a0\",\"expected\":\"x\",\"masked\":{\"cycle\":0}},"
+    "{\"name\":\"q_d\",\"expected\":\"x\",\"masked\":null}]}]}")
+execute_process(
+    COMMAND "${REPLAY_BINARY}" "${WORK_DIR}/crossing.dfdb" "${WORK_DIR}/crossing-pattern.json"
+    RESULT_VARIABLE crossing_replay
+    OUTPUT_VARIABLE crossing_replay_out
+    ERROR_VARIABLE crossing_replay_err)
+if(NOT "${crossing_replay}" STREQUAL "2")
+    message(FATAL_ERROR
+        "an unknown downstream observation must fail with 2, got ${crossing_replay}: ${crossing_replay_err}")
+endif()
+check_contains("${crossing_replay_err}" "fault n_d: needs state seeding"
+    "the known fault with an unknown observation needs a seed")
+check_contains("${crossing_replay_err}" "observation 'q_d' unknown"
+    "the replay names the observation that needs the seed")

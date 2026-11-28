@@ -63,7 +63,18 @@ bool logic4_of(const std::string& token, sim::Logic4& out) {
     return true;
 }
 
-bool read_pattern(const frontend::JsonValue& node, pattern::Pattern& out, std::string& error) {
+db::NetId net_named(const db::DesignDb& database, const std::string& name) {
+    const db::FlatNetlist& flat = database.flat();
+    for (db::NetId net = 0; net < flat.net_count(); ++net) {
+        if (database.strings().at(flat.name_id[net]) == name) {
+            return net;
+        }
+    }
+    return db::kInvalidId;
+}
+
+bool read_pattern(const db::DesignDb& database, const frontend::JsonValue& node,
+                  pattern::Pattern& out, std::string& error) {
     double number = 0.0;
     const frontend::JsonValue* fault = node.find("fault");
     if (fault == nullptr || !fault->is_object()) {
@@ -75,20 +86,26 @@ bool read_pattern(const frontend::JsonValue& node, pattern::Pattern& out, std::s
         return false;
     }
     out.id = static_cast<std::uint32_t>(number);
-    if (!number_field(*fault, "net", number)) {
-        error = "a pattern's fault has no net";
+    if (!string_field(*fault, "name", out.fault_name)) {
+        error = "a pattern's fault has no name";
         return false;
     }
-    out.fault.net = static_cast<db::NetId>(number);
+    if (number_field(*fault, "net", number)) {
+        out.fault.net = static_cast<db::NetId>(number);
+    } else {
+        // A hand-written pattern may name the fault instead of pinning a database
+        // id; the record a run writes always carries both.
+        out.fault.net = net_named(database, out.fault_name);
+        if (out.fault.net == db::kInvalidId) {
+            error = "a pattern names the fault '" + out.fault_name + "', which the design lacks";
+            return false;
+        }
+    }
     if (!number_field(*fault, "stuck", number) || (number != 0.0 && number != 1.0)) {
         error = "a pattern's fault has no stuck value";
         return false;
     }
     out.fault.stuck = number == 1.0 ? sim::StuckValue::One : sim::StuckValue::Zero;
-    if (!string_field(*fault, "name", out.fault_name)) {
-        error = "a pattern's fault has no name";
-        return false;
-    }
     if (!number_field(node, "cycle", number)) {
         error = "a pattern has no cycle";
         return false;
@@ -220,7 +237,7 @@ int main(int argc, char** argv) {
     for (const std::shared_ptr<frontend::JsonValue>& node : patterns->array) {
         pattern::Pattern item;
         std::string read_error;
-        if (!read_pattern(*node, item, read_error)) {
+        if (!read_pattern(database, *node, item, read_error)) {
             std::cerr << "gmax: " << read_error << std::endl;
             ++failed;
             continue;

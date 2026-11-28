@@ -13,7 +13,6 @@
 namespace gmax::pattern {
 namespace {
 
-using db::GateType;
 using db::NetId;
 using db::StringTable;
 
@@ -25,18 +24,6 @@ NetId net_named(const db::FlatNetlist& netlist, const StringTable& strings,
         }
     }
     return db::kInvalidId;
-}
-
-bool state_holding(const GateType type) {
-    return type == GateType::Dff || type == GateType::Dlat || type == GateType::ScanCell;
-}
-
-// True when the net's driver is a state element, so its good value is not
-// implied by the primary inputs.
-bool state_output(const db::FlatNetlist& netlist, const NetId net) {
-    const db::GateId driver = netlist.driver[net];
-    return driver != db::kInvalidId && driver != db::kPrimaryInput &&
-           state_holding(netlist.type[driver]);
 }
 
 ReplayResult invalid(std::string detail) { return {ReplayStatus::Invalid, std::move(detail)}; }
@@ -87,6 +74,20 @@ ReplayResult replay_pattern(const db::FlatNetlist& netlist, const StringTable& s
         return invalid("the design does not evaluate: " + evaluated.message());
     }
 
+    // Any unmasked observation the drive leaves unknown is a comparison the
+    // pattern cannot make. That is exactly the value a state seed supplies, so the
+    // status names it rather than calling the pattern undetected -- including when
+    // the fault itself sits on primary-input logic and only the observation is
+    // behind a state element.
+    for (std::size_t position = 0; position < compared.size(); ++position) {
+        const PatternObservation& observation = pattern.observations[compared[position]];
+        if (!sim::logic4_known(values[observables[position]])) {
+            return {ReplayStatus::NeedsStateSeeding,
+                    "the drive leaves observation '" + observation.name +
+                        "' unknown; this pattern needs a state seed"};
+        }
+    }
+
     sim::Fault fault;
     fault.net = pattern.fault.net;
     fault.stuck = pattern.fault.stuck;
@@ -99,13 +100,6 @@ ReplayResult replay_pattern(const db::FlatNetlist& netlist, const StringTable& s
     }
 
     if (outcome.state != sim::FaultState::Detected) {
-        // A fault on a state element's output needs the value the run assumed; this
-        // slice records no seed, so say so instead of calling the pattern broken.
-        if (state_output(netlist, fault.net) && !sim::logic4_known(values[fault.net])) {
-            return {ReplayStatus::NeedsStateSeeding,
-                    "the drive leaves state element '" + pattern.fault_name +
-                        "' unknown; this pattern needs a state seed"};
-        }
         return {ReplayStatus::Undetected,
                 "the drive does not distinguish the fault at any unmasked observation"};
     }
