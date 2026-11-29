@@ -213,6 +213,7 @@ tools/         dependency bootstrap, formatting, offline-build checks
 - [Platform architecture](dft-atpg-platform-architecture-grx930-g100.md) — component model, data model, command surface and verification strategy.
 - [Implementation plan](dft-atpg-implementation-plan.md) — work packages, gates, schedule and ownership.
 - [`docs/adr/`](docs/adr) — decision records for SAT integration, the pattern IR and deterministic threading.
+- [`docs/specs/`](docs/specs) — design notes and intake drafts, including the [WP-104 scan frame model](docs/specs/WP-104-scan-frame-model.md).
 - [`docs/gates/`](docs/gates) — G0 gate pack and sign-off evidence.
 
 The governing rule across all tools is determinism: the same netlist, library, constraints and seed must produce byte-identical patterns and reports, and multithreaded results must merge in fault-ID order.

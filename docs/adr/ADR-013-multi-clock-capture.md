@@ -284,3 +284,6 @@ unenforced: capture here is edge-based and does not evaluate delay annotations.
 - `dft-atpg-platform-architecture-grx930-g100.md`, 7.3, 8.3, 9.7 and 9.9.
 - `dft-atpg-implementation-plan.md`, WP-201, WP-203, WP-208 and WP-209, TBD-06
   and TBD-07.
+- `docs/specs/WP-104-scan-frame-model.md` — the scan frame model that gives
+  conditions 2 and 5 their design view, and the capture-frame observation set
+  the report in section 6 counts against.
