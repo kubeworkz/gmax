@@ -259,3 +259,13 @@ target_link_libraries(pattern_replay_fixture PRIVATE gmax_core)
 
 gmax_set_warnings(pattern_replay_fixture)
 gmax_set_sanitizers(pattern_replay_fixture)
+
+add_executable(scan_map_test
+  scan_map_test.cpp)
+
+target_link_libraries(scan_map_test PRIVATE gmax_core)
+
+gmax_set_warnings(scan_map_test)
+gmax_set_sanitizers(scan_map_test)
+
+add_test(NAME scan_map COMMAND scan_map_test)
