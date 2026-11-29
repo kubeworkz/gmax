@@ -269,3 +269,13 @@ gmax_set_warnings(scan_map_test)
 gmax_set_sanitizers(scan_map_test)
 
 add_test(NAME scan_map COMMAND scan_map_test)
+
+add_executable(scan_frame_test
+  scan_frame_test.cpp)
+
+target_link_libraries(scan_frame_test PRIVATE gmax_core)
+
+gmax_set_warnings(scan_frame_test)
+gmax_set_sanitizers(scan_frame_test)
+
+add_test(NAME scan_frame COMMAND scan_frame_test)

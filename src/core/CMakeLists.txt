@@ -17,6 +17,7 @@ add_library(gmax_core STATIC
   dft/capture_mask.cpp
   dft/capture_profile.cpp
   dft/scan_map.cpp
+  dft/scan_frame.cpp
   frontend/decompose.cpp
   frontend/diagnostics.cpp
   frontend/expr.cpp
