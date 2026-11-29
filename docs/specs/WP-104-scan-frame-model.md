@@ -1,13 +1,16 @@
 # WP-104 — Full-scan frame model: PPI/PPO, the four frames, and the
 fully-scanned test
 
-- Status: **DRAFT — design note, no code.** Not an accepted decision.
+- Status: **Record — built and merged on `main` in slices 1–4.** Section 12
+  states what exists; this note remains the design record for what each piece
+  means.
 - Owner: ATPG, with DFT for the chain map it consumes.
 - Package: WP-104 *Full-scan ATPG semantics* (plan section 5, 8 ew, depends on
   WP-102 and WP-007).
 - Consumers: WP-105 (compaction v1) and WP-106 (pattern IR and STIL), both of
   which depend on WP-104 in plan section 5.
-- Checked against the code at `766182c`: `src/core/db/ids.h`
+- Written against the code at `766182c` and re-checked after implementation at
+  `2c2a2a5`: `src/core/db/ids.h`
   (`GateType::ScanCell`), `src/core/db/flat.h`, `src/core/db/constraints.h`
   (`ClockGateCount`), `src/core/dft/capture_refusal.cpp` (condition 2,
   lines 201–226), `src/core/dft/capture_mask.h`, `src/core/atpg/podem.cpp` and
@@ -15,10 +18,12 @@ fully-scanned test
   (the IR slice), and `src/shell/commands.cpp` (`primary_outputs` at 293 and
   557, the single combinational grade).
 
-> This note fixes what WP-104's four deliverables mean and where they plug into
-> `run_atpg`. It decides no chain assignment, no compression and no X-source
-> inventory, and it changes no code. Where it names today's behaviour it is
-> quoting `766182c`; where it says "must", the code does not do it yet.
+> This note fixed what WP-104's four deliverables mean and where they plug into
+> `run_atpg`; slices 1–4 then built it, and the ordered plan with each slice's
+> status is `docs/specs/WP-104-implementation-slices.md`. It decides no chain
+> assignment, no compression and no X-source inventory. Where it names behaviour
+> as it was, it is quoting `766182c`; section 12 states what the code now does
+> and where a decision was recorded differently.
 
 ## 1. Scope
 
@@ -30,7 +35,7 @@ consume the frames it produces. Architecture 9.7 defines the four phases and
 9.5 names a scan-cell data input as an observable; this note is the
 implementation decision those two sections leave open.
 
-## 2. What exists today, and what is missing
+## 2. What existed before WP-104, and what was missing
 
 Today a pattern is one combinational frame. `run_atpg` takes
 `observables = primary_outputs(...)`, collapses the fault list against that
@@ -306,6 +311,8 @@ One test per claim, in the style of `run_atpg.cmake` and the refusal tests:
 
 ## 10. Open questions
 
+Section 12 records how each of these was answered during implementation.
+
 - **Where the mask lands** — PPI of the capturing cycle versus the observation.
   This note takes the PPI because architecture 9.7 says "earliest legal
   point", but ADR-013 section 2's wording should be checked before the
@@ -367,6 +374,86 @@ The frame model supplies exactly the missing content:
 Downstream, the same model is the precondition for WP-107's replay match,
 WP-202/WP-203's compression (which changes the observation set, not the frame
 sequence), WP-209's mask accounting, and WP-301's two-frame transition model.
+
+## 12. As built
+
+Slices 1–4 landed on `main` (`2c2a2a5`, 2026-11-29); the order, per-slice tests
+and handler changes are in `docs/specs/WP-104-implementation-slices.md`. This
+section is the record of what exists, so a later reader can tell this design
+from the delivery.
+
+**Types.** `src/core/dft/scan_map.{h,cpp}` hold `scan::ChainMap`
+(`ScanChain`, `scan_enable`, `derived`), `derive_chain_map` — section 3.1's
+fallback map, one chain over every `ScanCell` in gate order — `scan::ScanView`
+(`ScanCellView` with Q, D and clock net, chain and bit) and `build_scan_view`,
+which refuses a map the netlist cannot satisfy rather than trimming it.
+`src/core/dft/scan_frame.{h,cpp}` hold `FramePhase`, `ScanFrame`,
+`FramePpi`/`PpiSeed`, `FrameObservation`, `FrameClock`, `build_frames` (section
+3.3's four phases) and `frame_observables` (section 4's capture and unload
+lists). `chain_map_hash` is the map's run-input identity, the canonical payload
+excluding `derived`, which the manifest records beside the hash.
+
+**Handler.** `run_atpg` reads `--scan-map` or derives the fallback map, builds
+the view and resolves the procedure's clock names to nets before the refusal
+block, then builds the frames after the mask and before collapse. The run's
+observation set is `frame_observables(...).capture`, and each capture frame's
+PPIs are seeded from the load frame or the previous cycle's capture. The order
+section 5 asks for is the order the handler has, and the refusal block keeps
+its place, code, stream and header.
+
+**Section 9's obligations, and where each is met.**
+
+- Mapping — `cli.capture-frame-observation`: a fault whose only path is a mapped
+  scan cell's D input is detected, and the manifest names the derived map.
+- Load — `cli.capture-frame-seed`: the same logic sampled by a scan cell is
+  detected and by a plain flop is untestable.
+- Capture — the `scan_frame` unit cases: a `grouped` procedure orders its groups
+  by edge, a `simultaneous` one pulses its groups.
+- Unload and compare — the `scan_frame` unit cases: unload follows chain and bit
+  order, a short chain pads with X, and padding is never an observation.
+- Mask — `cli.capture-frame-mask` and the `scan_frame` masked-domain cases: the
+  masked state is X from the masking cycle and the capturing frame's D
+  observation survives with that cycle recorded.
+- Condition 2 boundary — `cli.capture-refusal-unstitched` refuses with 6 of 8 on
+  a map holding six of eight scan-labelled cells, while
+  `cli.capture-refusal-intermediate` passes unchanged under the derived map.
+- Determinism — `cli.threads`, plus the repeated-run comparison each new process
+  test performs.
+- Identity — `cli.capture-refusal-unstitched` pins that a run with a map leaves
+  the database untouched, so adding a map moves only the map payload.
+
+**Decisions this note left open, as taken.**
+
+- *Where the mask lands.* The mask is carried, not subtracted: a masked PPO stays
+  in the capture list with its `mask_cycle`, a graded run excludes masked entries
+  from the list it collapses and grades and does not seed their PPIs, and no
+  consumer has to guess whether a net was excluded or never observed. The
+  re-grade with the mask lifted is ADR-013 section 2's reading; ADR-013's wording
+  check stays with WP-209, which owns mask accounting.
+- *Reload versus reuse.* Reuse. A `sequential` procedure has one load frame and
+  cycle *c+1* is seeded `Captured`; no second load is inserted.
+- *An unmapped `Dff` in a scanned domain.* Unchanged policy: the domain is
+  partially scanned and the run refuses. Section 6's set test counts the cell as
+  not mapped, so the fact line drops on exactly the cells stitching left out.
+- *Map provenance in the report.* The manifest carries `derived`, `coverage.json`
+  does not. A consumer comparing two runs reads the manifest.
+
+**Where the delivery differs from this note's sketch.**
+
+- `derive_chain_map` takes the flat netlist only. The fallback map names no
+  chain, pin or scan-enable, so a name table would be an unused parameter;
+  labels and pin names arrive with WP-102's stitched map.
+- `build_frames` takes the PPI/PPO view rather than the chain map, because a
+  frame needs each cell's Q, D and clock nets, and reads the mask from the
+  procedure's declared intermediate state rather than a separate argument, so
+  two copies cannot disagree.
+- Clock names reach a frame resolved, as `FrameClock`, because a timing set is
+  name-based while a cell knows only its clock net.
+- `--scan-map` names a cell by the net it drives — its Q net — because the
+  flattened netlist keeps no per-gate name.
+- The map-aware condition 2 overload takes those clocks already resolved to
+  nets, and a clock that resolves to nothing counts as nothing mapped rather
+  than everything.
 
 ## References
 

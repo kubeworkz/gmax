@@ -1,16 +1,19 @@
 # WP-104 — Implementation slices
 
-- Status: **DRAFT — implementation plan, no code.**
+- Status: **Done — slices 1–4 merged on `main` (`2c2a2a5`, 2026-11-29); the
+  definition of done in section 8 is met.**
 - Owner: ATPG.
 - Package: WP-104 *Full-scan ATPG semantics* (plan section 5, 8 ew, depends on
   WP-102 and WP-007).
 - Design: `docs/specs/WP-104-scan-frame-model.md` (this plan implements it).
-- Checked against the code at `766182c`, and against the design note at the
-  revision it records.
+- Written against the code at `766182c`. Each slice below records where it
+  landed and any deviation from its sketch; the design note's section 12 is the
+  as-built record of the model.
 
-> This breaks WP-104 into four slices that each land green. It is a plan
-> only: it changes no code, and it does not replace the design note, which
-> remains the source of truth for what each piece means.
+> This broke WP-104 into four slices that each land green. It is not the design
+> record — `docs/specs/WP-104-scan-frame-model.md` remains the source of truth
+> for what each piece means — and every slice below now carries its status and
+> any deviation from the sketch it was written from.
 
 ## 1. Ordering and ground rules
 
@@ -30,6 +33,15 @@ Every slice follows the same rules:
   moves one of those numbers explains why in its commit body.
 
 ## 2. Slice 1 — Chain map and PPI/PPO view (2 ew)
+
+**Status.** Merged as `91c993b` (PR #29). Tests: the `scan_map` unit test; no
+process test, as this plan says. The naming risk this slice carries was decided
+as it proposed — the model lives in `gmax::scan`, next to `dft`'s procedure
+types.
+
+**Deviation.** `derive_chain_map` takes only the flat netlist, not the name
+table: the fallback map names no chain, no pin and no scan-enable, so a name
+table would be an unused parameter.
 
 **What lands.** A pure addition under `src/core/dft/`: `scan_map.h/.cpp` with
 `scan::ChainMap` (chains, bit order, scan-in/out, enable, `derived`),
@@ -59,6 +71,19 @@ and that an unmapped `Dff`/`Dlat` is not in the view.
 it here and keep it; the design note already uses `scan::ChainMap`.
 
 ## 3. Slice 2 — Frames and the observation set (2 ew)
+
+**Status.** Merged as `8dc61c1` (PR #30), with the mask fix following in
+`6249d33`. Tests: the `scan_frame` unit test; no process test, as this plan
+says, and no existing test moved.
+
+**Deviations.** `build_frames` takes the PPI/PPO view rather than the chain map,
+because a frame needs each cell's Q, D and clock nets, and it reads the mask
+from the procedure's declared intermediate state instead of a separate mask
+argument, so two copies of the mask cannot disagree. Clock names reach a frame
+resolved, as `FrameClock`, because a timing set is name-based while a cell knows
+only its clock net. `frame_observables` also keeps a masked PPO in the capture
+list with its `mask_cycle` rather than dropping it, so the mask reaches collapse
+and grading instead of being decided in the list.
 
 **What lands.** `scan_frame.h/.cpp`: `FramePhase {Load, Capture, Unload,
 Compare}`, `ScanFrame` (phase, cycle, group, pulses, PPI seeding as
@@ -90,6 +115,26 @@ becomes concrete here. If the decision flips to the observation, only this
 slice changes, which is why it lands before the handler.
 
 ## 4. Slice 3 — Grade in the capture frame (2 ew)
+
+**Status.** Merged as `287a676` (PR #31), with the gate re-pin that followed it
+in `3cc5ee2`. Tests: `cli.capture-frame-observation`, `cli.capture-frame-seed`
+and `cli.capture-frame-mask`, each with a deterministic repeat; the fixture
+gained the four modes they need.
+
+**Expected numbers that moved.** `cli.capture-mask` detects 3 of 4 instead of 2
+of 4 in its unmasked run and masks 2 instead of 1 in its masked run, because the
+fixture's scan-cell Q nets are now seeded PPIs and its primary output is
+reachable through them; the dead flop stays untestable and no detected count
+fell, which is the monotonicity this slice asks for. `cli.pattern-replay` is
+unchanged, as are `cli.iscas85` and `cli.threads`. The gate pack was re-pinned in
+the same PR for the added report shape, and its note records that no flow
+identity — netlist, fault-list or coverage count — moved.
+
+**Deviation.** The capture list carries the mask rather than subtracting it, and
+the graded run excludes masked entries from the list it collapses and grades and
+does not seed their PPIs, so a masked fault means what ADR-013 section 2 says it
+means. The reachability pass keeps its place on top of the frame list; moving
+that last step is WP-209's mask accounting.
 
 **What lands.** The one slice that changes `run_atpg`'s result. In
 `run_atpg_handler`:
@@ -143,6 +188,18 @@ gate pack records why. Collapse on the ISCAS'85 fixtures should be monotone
 bug, not a baseline change.
 
 ## 5. Slice 4 — Condition 2 as a set test (2 ew)
+
+**Status.** Merged as `b00111e` (PR #32), with the gate re-pin that followed it
+in `2f62561`. Tests: `cli.capture-refusal-unstitched`, the predicate cases in
+`capture_refusal_test`, and `cli.capture-refusal-intermediate` unchanged.
+
+**Deviations.** Two, both forced by what the model carries. The overload takes
+the procedure's clock names resolved to nets — the `FrameClock` list
+`build_frames` already takes — because a `ScanCellView` holds a clock net while a
+procedure holds a clock name, and a name that resolves to nothing counts as
+nothing mapped rather than everything. And a document names a cell by the net it
+drives, because the flattened netlist keeps no per-gate name: `n_a0` is the Q net
+of the cell it identifies, which is also the PPO the frame model observes.
 
 **What lands.** The refusal predicate switches from counts to membership.
 `capture_refusal` gains a map-aware
@@ -208,12 +265,12 @@ scripts visibly at parse time rather than silently changing a result.
 
 ## 6. Sequence at a glance
 
-| Slice | Files | Handler change | New tests | Behaviour visible |
-|---|---|---|---|---|
-| 1 | `src/core/dft/scan_map.{h,cpp}` | none | `scan_map_test` | none |
-| 2 | `src/core/dft/scan_frame.{h,cpp}` | none | `scan_frame_test` | none |
-| 3 | `src/core/dft/*`, `src/shell/commands.cpp` | observation list, PPI seeding, mask point, manifest map hash | `capture_frame_observation`, `capture_frame_seed`, `capture_frame_mask` | coverage and patterns |
-| 4 | `capture_refusal.{h,cpp}`, `commands.cpp`, `--scan-map` reader | map input, set predicate, fact line | `capture_refusal_unstitched`, refusal unit cases | refusal boundary |
+| Slice | Files | Handler change | New tests | Behaviour visible | Status |
+|---|---|---|---|---|---|
+| 1 | `src/core/dft/scan_map.{h,cpp}` | none | `scan_map_test` | none | merged `91c993b` |
+| 2 | `src/core/dft/scan_frame.{h,cpp}` | none | `scan_frame_test` | none | merged `8dc61c1` |
+| 3 | `src/core/dft/*`, `src/shell/commands.cpp` | observation list, PPI seeding, mask point, manifest map hash | `capture_frame_observation`, `capture_frame_seed`, `capture_frame_mask` | coverage and patterns | merged `287a676` |
+| 4 | `capture_refusal.{h,cpp}`, `commands.cpp`, `--scan-map` reader | map input, set predicate, fact line | `capture_refusal_unstitched`, refusal unit cases | refusal boundary | merged `b00111e` |
 
 Cumulative effort is the plan's 8 ew; 2 ew per slice is the indicative split,
 not a commitment.
@@ -238,14 +295,25 @@ not a commitment.
 
 ## 8. Definition of done for WP-104
 
-Slice 4 merged, and: a D-only fault detects through the CLI, a seeded PPI
-changes a result, a masked domain is X in the next frame and observable in the
-capturing one, the unstitched-cell case refuses while the counts case does not,
-1-vs-N-thread output is byte-identical, the manifest carries the map hash and
-`derived`, `check-format.sh`, `check-doc-drift.py` and the full `ctest` matrix
-are green, and `docs/specs/WP-104-scan-frame-model.md` is updated from DRAFT to
-a record of what was built — the same pass PR #27 made for the ADR-013 section
-4 note.
+Met at `2c2a2a5`, 2026-11-29.
+
+- [x] Slice 4 merged — `b00111e`, merged by PR #32 as `2c2a2a5`.
+- [x] A D-only fault detects through the CLI — `cli.capture-frame-observation`.
+- [x] A seeded PPI changes a result — `cli.capture-frame-seed`.
+- [x] A masked domain is X in the next frame and observable in the capturing one —
+      `cli.capture-frame-mask`, plus the `scan_frame` masked-domain cases.
+- [x] The unstitched-cell case refuses while the counts case does not —
+      `cli.capture-refusal-unstitched` refuses with 6 of 8, and
+      `cli.capture-refusal-intermediate` passes unchanged under the derived map.
+- [x] 1-vs-N-thread output is byte-identical — `cli.threads`.
+- [x] The manifest carries the map hash and `derived` — asserted by
+      `cli.capture-frame-observation` and `cli.capture-refusal-unstitched`.
+- [x] `check-format.sh`, `check-doc-drift.py` and the full `ctest` matrix are
+      green — `ctest --preset debug` 56 of 56 locally, and the `main` push run
+      `46313809266` passed all ten jobs.
+- [x] `docs/specs/WP-104-scan-frame-model.md` is a record of what was built —
+      status Record and its section 12, the same pass PR #27 made for the ADR-013
+      section 4 note.
 
 ## References
 
