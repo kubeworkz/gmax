@@ -59,6 +59,33 @@ test hashes and the CI run identity below no longer describe it.
 > pack's bytes, so the `cc37d579…` hash above still identifies the pack at
 > `3942c65` only.
 
+> **Note, 2026-11-29 — source re-pin for the WP-104 slice 4 tree (`b00111e`).**
+> Two of the sixteen pinned sources moved; the other fourteen and all nine
+> artifacts still hash as recorded. `src/shell/commands.cpp` (`c8b27e94` →
+> `ae9260f8`) gained the `--scan-map` option, the map read and validation ahead
+> of the refusal block, and the map-aware `find_capture_refusals` call;
+> `tests/CMakeLists.txt` (`200179f9` → `1c166518`) registers
+> `cli.capture-refusal-unstitched`. No report generator, criterion test or ADR
+> changed.
+>
+> **No coverage or pattern identity moved.** The gate run at this tree, with the
+> pinned Yosys 0.71 and MiniSat 2.2.1 and `GMAX_REPORTS_DIR` at `reports/g0`,
+> passes G0.1, G0.2, G0.3 and G0.7 and reproduces all nine artifacts
+> byte-identically, so they carry the same hashes as the slice 3 table. The flow
+> identities are unchanged: c432 `413dd789` / `424032e8`, raw 700, collapsed
+> 484, detected 479, untestable 5, testable 479/479; c499 `bebace97` /
+> `6796ff49`, 574/574. That is what the slice should do: condition 2 consults a
+> map only when `--scan-map` names one, and a derived map on a design with no
+> `ScanCell` still takes the counts overload, so the graded faults cannot differ.
+> The new overload and reader are exercised by `cli.capture-refusal-unstitched`
+> and its unit cases instead.
+>
+> The G0.5 evidence cell in section 1 keeps its signed `c8b27e94` pin for
+> `commands.cpp`; section 2 is the current-tree record. The decision, waivers,
+> criterion table and signatures are unchanged. This note changes the pack's
+> bytes, so the `cc37d579…` hash above still identifies the pack at `3942c65`
+> only.
+
 ## 1. Gate criterion table
 
 | # | Criterion | Threshold | Status | Evidence | Hash / run |
@@ -77,7 +104,7 @@ pinned 0.71 build and its MiniSat is the pinned 2.2.1 build.
 
 ## 2. Evidence artifacts, by path and hash
 
-Tracked evidence sources at `287a676` (re-pinned 2026-11-29; the signed
+Tracked evidence sources at `b00111e` (re-pinned 2026-11-29; the signed
 baseline remains `2649fe8`, and the plan row keeps its signed v0.9 pin by
 design):
 
@@ -91,10 +118,10 @@ design):
 | `tests/process/threads.cmake` | `91a5b26cf48152a72e60a3e692b2d5a460e22af82847565af5daa8ec1ba9d846` |
 | `tests/process/fault_diff.cmake` | `8dfe0c03e49cfc9ec2c939dac484ef4d7ba5e5ad66950f5b787f869578df799d` |
 | `tests/differential/fault_diff.cpp` | `e71178b0308c2b74889e0c98d6ed43d6631de81ce77578faaa491f107bca3100` |
-| `tests/CMakeLists.txt` | `200179f9e3dc9cf0d59b224da42c6d896afc7a76598ebddd68896c8c68145bc3` |
+| `tests/CMakeLists.txt` | `1c1665184c2d685ac6cce7b4c1642593cf5c2f3b92473aad2c349e777d8dcbc6` |
 | `src/core/report/report.cpp` | `c9852f12b1a2b2807bb54e9b3facf4d0fcaf1d4725352dd2502199077d87afb0` |
 | `src/core/report/report.h` | `cf39344526c02975d66db0dbd998926bcf634e3a1878e02e907474148263d9e2` |
-| `src/shell/commands.cpp` | `c8b27e94414a07d6cfb9b3a50a8ad55c2c6fe605459527e616d8f5d951eb9a14` |
+| `src/shell/commands.cpp` | `ae9260f8e5d41a45200a22af13f3bbf59c4961d293fe9a9e9048d547ce6b1d1a` |
 | `docs/adr/ADR-009-sat-integration.md` | `9c15584c361586de8e9205421ea696ffd9281a741d52a640ce55e5c0d8437b9a` |
 | `docs/adr/ADR-010-pattern-ir.md` | `a97521ab3ac649f56538f6ccd69f0319af715fd9d9da0d40afd35fe5317f7938` |
 | `docs/adr/ADR-011-deterministic-threading.md` | `57e5549e2d4dea01f06de1351cef3b9211b5175f791ef78418860f22b8c940fc` |
@@ -116,7 +143,7 @@ As of `a15b347`, the process tests preserve their reports under
 writes generated files into the checkout; the `G0 pinned-tool gates` job sets it
 to `${GITHUB_WORKSPACE}/reports/g0` explicitly, so the artifact paths below stay
 stable. The tree is generated and ignored by git. These artifacts were re-produced by
-the local gate run at `287a676` on 2026-11-29, with the pinned Yosys 0.71 and
+the local gate run at `b00111e` on 2026-11-29, with the pinned Yosys 0.71 and
 MiniSat 2.2.1 builds and `GMAX_REPORTS_DIR` at the gate path `reports/g0`;
 `cli.iscas85`, `cli.sat-smoke`, `cli.threads` and `sim.fault-diff` all passed.
 `sat_smoke.json` is byte-identical to the earlier pin; the coverage files and
