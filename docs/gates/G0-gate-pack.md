@@ -27,15 +27,47 @@ test hashes and the CI run identity below no longer describe it.
 > the hash of the pack at `3942c65`, the revision the signatures cover, and
 > will not match a later checkout.
 
+> **Note, 2026-11-29 — evidence re-pinned to the WP-104 slice 3 tree
+> (`287a676`).** Six pinned sources moved between the signed baseline and this
+> tree; the rest still hash as recorded. The report generators (`report.h`,
+> `report.cpp`, `commands.cpp`) gained the constraints block, the capture
+> object and the derived scan-map identity, so `coverage.json` is now schema
+> `gmax-coverage-4` and `manifest.json` `gmax-run-manifest-4` (both were `-1`
+> at the baseline); `tests/process/iscas85.cmake` asserts that shape and the
+> `masked` counters, `tests/CMakeLists.txt` registers the SDC, capture and
+> scan-model tests, and `ci.yml` uploads the `g0-evidence` artifact and runs the
+> SDC attachment test.
+>
+> **No coverage number moved.** A fresh local gate run at `287a676`, with the
+> pinned Yosys 0.71 and MiniSat 2.2.1, passes G0.1, G0.2, G0.3 and G0.7 and
+> reproduces the flow identities exactly: c432 `413dd789` / `424032e8`, raw
+> 700, collapsed 484, detected 479, untestable 5, testable 479/479; c499
+> `bebace97` / `6796ff49`, 574/574. Diffing the re-produced coverage files
+> against the baseline ones leaves the per-fault records, the coverage blocks
+> and the budget identical, the counts identical apart from the added
+> `masked`/`raw_masked` zeros, and the new `constraints` object reporting
+> `absent`. That is what a derived scan map on a design with no `ScanCell`
+> should do: c432's manifest records
+> `inputs.scan_map = {"hash":"a58a9e25", …, "derived":true}` and grades the
+> same 479 faults. Only the generated-file hashes below moved, and only for
+> that added report shape; `sat_smoke.json` is byte-identical to its earlier
+> pin.
+>
+> The decision, waivers, criterion table and signatures are unchanged; only
+> hashes moved. The reviewed commit, plan and architecture pins stay the signed
+> baseline (the plan is now v0.11, `sha256:142cf76c…`). This note changes the
+> pack's bytes, so the `cc37d579…` hash above still identifies the pack at
+> `3942c65` only.
+
 ## 1. Gate criterion table
 
 | # | Criterion | Threshold | Status | Evidence | Hash / run |
 |---|---|---|---|---|---|
-| G0.1 | c432 and c499 end-to-end from CLI | 100% of testable faults on both | **Met** | `tests/process/iscas85.cmake`; CI step "run G0.1 ISCAS'85 coverage gate" | test `sha256:a4a453c2…`; run `45454925112` at `1c4572d`, job `138661665180`; `cli.iscas85` passed |
+| G0.1 | c432 and c499 end-to-end from CLI | 100% of testable faults on both | **Met** | `tests/process/iscas85.cmake`; CI step "run G0.1 ISCAS'85 coverage gate" | test `sha256:f820c0c0…`; run `45454925112` at `1c4572d`, job `138661665180`; `cli.iscas85` passed |
 | G0.2 | SAT smoke | ≥1 SAT and ≥1 UNSAT on c432; MiniSat agrees | **Met** | `tests/process/sat_smoke.cmake`, `sat_smoke.py`; `cross_check` (Yosys 0.71) and `minisat_check` (2.2.1) | test `sha256:f9b07fab…`, `sha256:6a85ea4f…`; same run, step "run G0.2 SAT smoke gate", success |
 | G0.3 | Determinism | 1-thread and N-thread pattern/coverage hashes identical | **Waived — coverage leg met, pattern leg deferred** (W1) | `tests/process/threads.cmake`: 1 vs 4 workers, byte-identical `coverage.json`, manifests differ only `options.threads` | test `sha256:91a5b26c…`; same run, step "run G0.3 thread determinism gate", success |
-| G0.4 | Commit gate | Debug/release, unit tests, sanitizer smoke, format/lint block a merge | **Met** | `.github/workflows/ci.yml` runs all ten jobs on push to `main` and once per pull-request head; `main` branch protection requires every one, strict and enforced for admins (verified 2026-11-24); PR #1 reported `blocked` then `clean`; PR #3 produced one suite; red run `45326575526`, green run `45436627671` | config `sha256:28de913f…`; protection snapshot `docs/gates/G0-branch-protection.json` `sha256:c5525d0c…` (`protected: true`, 10 contexts, `enforce_admins: true`) |
-| G0.5 | Reproducibility | Every run emits a complete manifest | **Waived — ATPG-run scope** (W2) | `run_atpg` writes `manifest.json`; `cli.iscas85` asserts schema, netlist/fault/coverage/stage hashes and byte-identical repeat | `src/core/report/report.cpp` `sha256:e707e6f4…`; `report.h` `sha256:e8cd354b…`; `src/shell/commands.cpp` `sha256:b522df83…` |
+| G0.4 | Commit gate | Debug/release, unit tests, sanitizer smoke, format/lint block a merge | **Met** | `.github/workflows/ci.yml` runs all ten jobs on push to `main` and once per pull-request head; `main` branch protection requires every one, strict and enforced for admins (verified 2026-11-24); PR #1 reported `blocked` then `clean`; PR #3 produced one suite; red run `45326575526`, green run `45436627671` | config `sha256:6bb119f6…`; protection snapshot `docs/gates/G0-branch-protection.json` `sha256:c5525d0c…` (`protected: true`, 10 contexts, `enforce_admins: true`) |
+| G0.5 | Reproducibility | Every run emits a complete manifest | **Waived — ATPG-run scope** (W2) | `run_atpg` writes `manifest.json`; `cli.iscas85` asserts schema, netlist/fault/coverage/stage hashes and byte-identical repeat | `src/core/report/report.cpp` `sha256:c9852f12…`; `report.h` `sha256:cf393445…`; `src/shell/commands.cpp` `sha256:c8b27e94…` |
 | G0.6 | ADRs | 009–011 accepted | **Met** | `docs/adr/ADR-009-sat-integration.md`, `ADR-010-pattern-ir.md`, `ADR-011-deterministic-threading.md`, all `Accepted` | `sha256:9c15584c…`, `sha256:a97521ab…`, `sha256:57e5549e…` |
 | G0.7 | Simulation agreement | 64-lane matches scalar on every net of c432 | **Met** | `tests/differential/fault_diff.cpp`, `tests/process/fault_diff.cmake`; 350 nets, 700 raw faults, 256 patterns, **691 detected**, detection and first-pattern agreement | `sha256:e71178b0…`, `sha256:8dfe0c03…`; same run, step "run G0.7 fault-simulation differential gate", success |
 
@@ -45,26 +77,28 @@ pinned 0.71 build and its MiniSat is the pinned 2.2.1 build.
 
 ## 2. Evidence artifacts, by path and hash
 
-Tracked evidence sources at `2649fe8`:
+Tracked evidence sources at `287a676` (re-pinned 2026-11-29; the signed
+baseline remains `2649fe8`, and the plan row keeps its signed v0.9 pin by
+design):
 
 | Path | SHA-256 |
 |---|---|
-| `.github/workflows/ci.yml` | `28de913f4031b9d09008854d91be9080ddec90fe04e4b917fe29dccb99e8caa2` |
+| `.github/workflows/ci.yml` | `6bb119f6c7c5cf23e05d231b67b4f885454c0913a9024ce93a1a69eb63f47438` |
 | `docs/gates/G0-branch-protection.json` | `c5525d0cc59d8ad5c0450925f1cb377bf929035dd2e28eb162842c773afc6e8d` |
-| `tests/process/iscas85.cmake` | `a4a453c279c6306c95f66362953cde3648a178f7d217401669cd106641cd773c` |
+| `tests/process/iscas85.cmake` | `f820c0c0bce047f17e2f44b9a98677713ef57d388b9d0deb8bde8ddbd92f1e61` |
 | `tests/process/sat_smoke.cmake` | `f9b07fab44c2d51350ebebaad106ce61be8939c4a718e47afedb67c7cae97d3b` |
 | `tests/process/sat_smoke.py` | `6a85ea4fde3021d5803bfa8143455f4d77f9bdadde4c1f1fbcf6383a1040320a` |
 | `tests/process/threads.cmake` | `91a5b26cf48152a72e60a3e692b2d5a460e22af82847565af5daa8ec1ba9d846` |
 | `tests/process/fault_diff.cmake` | `8dfe0c03e49cfc9ec2c939dac484ef4d7ba5e5ad66950f5b787f869578df799d` |
 | `tests/differential/fault_diff.cpp` | `e71178b0308c2b74889e0c98d6ed43d6631de81ce77578faaa491f107bca3100` |
-| `tests/CMakeLists.txt` | `5691c0782257e3fbc0ff3f9db245849d46670f631feda09648f9db519d83f2c5` |
-| `src/core/report/report.cpp` | `e707e6f49bd6f6ce273f5b86ede1609936303b71c27d3213de6e5985a07dcd80` |
-| `src/core/report/report.h` | `e8cd354b0b34d71d5d91ed6d916979a39c59334a9403569928f84594640bb3f2` |
-| `src/shell/commands.cpp` | `b522df8326844f8d4c040125ab7a2a22b0f4ac478967b100fe3d02bf635ad563` |
+| `tests/CMakeLists.txt` | `200179f9e3dc9cf0d59b224da42c6d896afc7a76598ebddd68896c8c68145bc3` |
+| `src/core/report/report.cpp` | `c9852f12b1a2b2807bb54e9b3facf4d0fcaf1d4725352dd2502199077d87afb0` |
+| `src/core/report/report.h` | `cf39344526c02975d66db0dbd998926bcf634e3a1878e02e907474148263d9e2` |
+| `src/shell/commands.cpp` | `c8b27e94414a07d6cfb9b3a50a8ad55c2c6fe605459527e616d8f5d951eb9a14` |
 | `docs/adr/ADR-009-sat-integration.md` | `9c15584c361586de8e9205421ea696ffd9281a741d52a640ce55e5c0d8437b9a` |
 | `docs/adr/ADR-010-pattern-ir.md` | `a97521ab3ac649f56538f6ccd69f0319af715fd9d9da0d40afd35fe5317f7938` |
 | `docs/adr/ADR-011-deterministic-threading.md` | `57e5549e2d4dea01f06de1351cef3b9211b5175f791ef78418860f22b8c940fc` |
-| `dft-atpg-implementation-plan.md` | `7862006e8ff8a3a54218a37c2f990e749cc8674da09ef9c74d1d83c746b06bef` |
+| `dft-atpg-implementation-plan.md` | `7862006e8ff8a3a54218a37c2f990e749cc8674da09ef9c74d1d83c746b06bef` (v0.9, the signed baseline; v0.11 is `142cf76c…`) |
 
 Flow content identities (stable across checkout paths after the Yosys
 source-name normalization):
@@ -81,24 +115,26 @@ As of `a15b347`, the process tests preserve their reports under
 `${CMAKE_BINARY_DIR}/reports/g0`, inside the build tree, so a test run never
 writes generated files into the checkout; the `G0 pinned-tool gates` job sets it
 to `${GITHUB_WORKSPACE}/reports/g0` explicitly, so the artifact paths below stay
-stable. The tree is generated and ignored by git. These artifacts were produced
-by the local gate run at `32e1237`; re-running `cli.iscas85`, `cli.sat-smoke` and
-`cli.threads` at `a15b347` reproduced all nine hashes, with the default under
-`build/gate/reports/g0` and with the gate path under `reports/g0`. CI run
-`45454925112` exercised the same assertions at the previous pin `1c4572d`, and
-this change's pull-request run revalidates them.
+stable. The tree is generated and ignored by git. These artifacts were re-produced by
+the local gate run at `287a676` on 2026-11-29, with the pinned Yosys 0.71 and
+MiniSat 2.2.1 builds and `GMAX_REPORTS_DIR` at the gate path `reports/g0`;
+`cli.iscas85`, `cli.sat-smoke`, `cli.threads` and `sim.fault-diff` all passed.
+`sat_smoke.json` is byte-identical to the earlier pin; the coverage files and
+the three manifests moved only with the schema-4 report shape described above.
+The manifests embed this machine's work-directory paths, so their hashes are
+local evidence identities, as before, not CI identities.
 
 | Artifact path | SHA-256 |
 |---|---|
-| `reports/g0/iscas85/c432/coverage.json` | `1dccd527a285cac4ea35a5573cb78b8780d00a3dc9e470c8636471fb2d47e09d` |
-| `reports/g0/iscas85/c432/manifest.json` | `809f4553afa239883940c78cf69d13e663152175ee667f09553d852609623931` |
-| `reports/g0/iscas85/c499/coverage.json` | `7f9d7994e6b2ccc7c69ddebf10ca7012092af2980715cbc24f3a748346ca3995` |
-| `reports/g0/iscas85/c499/manifest.json` | `a1746067b3601af612890e7c0173b46e0f905f3d9d12f8f0f078f060eec426ed` |
+| `reports/g0/iscas85/c432/coverage.json` | `e88f7dd496501f201bd51bcf5e53f35298be4fb0bba349746339453314ad9054` |
+| `reports/g0/iscas85/c432/manifest.json` | `6f34ae7279f1b4c0a005bda31b2d61f72d6c0f145a7caa8c748944a2f3178aa2` |
+| `reports/g0/iscas85/c499/coverage.json` | `e1dc15b0d86eb22650d6eedb8fe77178c87d6098ae82f1846e8f40b90af6d6c9` |
+| `reports/g0/iscas85/c499/manifest.json` | `8b8697d0e9332ede799baf6a02ec025a3cfbcd0728b4965527568b7480829618` |
 | `reports/g0/sat_smoke.json` | `ef8f3fb7e970d6022fd917c00856befb1cf5ebb60d033b5cdf96cc1245737817` |
-| `reports/g0/threads/one/coverage.json` | `1dccd527a285cac4ea35a5573cb78b8780d00a3dc9e470c8636471fb2d47e09d` |
-| `reports/g0/threads/one/manifest.json` | `c7b6e5712e57fca3ee24181fa0b9db32e8215e804f9e1f01e5bd5dfde9b87d5e` |
-| `reports/g0/threads/four/coverage.json` | `1dccd527a285cac4ea35a5573cb78b8780d00a3dc9e470c8636471fb2d47e09d` |
-| `reports/g0/threads/four/manifest.json` | `9b6507c2c0c9fc7c7b5d50fd3462d3da4eb2ee2b0328edb69a110e66a7c2ab3a` |
+| `reports/g0/threads/one/coverage.json` | `e88f7dd496501f201bd51bcf5e53f35298be4fb0bba349746339453314ad9054` |
+| `reports/g0/threads/one/manifest.json` | `598229ceec508161099709a2e7bcd88b7eab8d6503ac1ebdaad3a830460e3f80` |
+| `reports/g0/threads/four/coverage.json` | `e88f7dd496501f201bd51bcf5e53f35298be4fb0bba349746339453314ad9054` |
+| `reports/g0/threads/four/manifest.json` | `b3745ba872028685eebd6dc7e24997d8244e915aa167100de1370056c9729593` |
 
 At `2649fe8`, the gate job uploads this tree with `actions/upload-artifact@v4`
 as `g0-evidence`. The step uses `if: always()` so a failed gate still yields the
