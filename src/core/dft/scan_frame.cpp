@@ -244,26 +244,45 @@ std::vector<ScanFrame> build_frames(const dft::CaptureProcedure& procedure, cons
 FrameObservables frame_observables(const std::span<const ScanFrame> frames,
                                    const std::span<const db::NetId> primary_outputs) {
     FrameObservables observables;
-    for (const db::NetId net : primary_outputs) {
-        if (net != db::kInvalidId) {
-            observables.capture.push_back(net);
+
+    // One entry per net, keeping the first occurrence's position and mask. A net
+    // observed twice is masked only when every occurrence is: a primary output is
+    // strobed in the capture frame rather than shifted out, so it is never masked
+    // by a chain position.
+    const auto add = [&observables](const FrameObservation& observation) {
+        for (FrameObservation& existing : observables.capture) {
+            if (existing.net != observation.net) {
+                continue;
+            }
+            if (observation.mask_cycle == kNoCycle) {
+                existing.mask_cycle = kNoCycle;
+            }
+            return;
         }
-    }
+        observables.capture.push_back(observation);
+    };
+
     for (const ScanFrame& frame : frames) {
         if (frame.phase == FramePhase::Capture) {
             for (const FrameObservation& observation : frame.observations) {
-                observables.capture.push_back(observation.net);
+                add(observation);
             }
         } else if (frame.phase == FramePhase::Unload) {
             observables.unload = frame.observations;
         }
     }
+    for (const db::NetId net : primary_outputs) {
+        if (net == db::kInvalidId) {
+            continue;
+        }
+        FrameObservation strobe;
+        strobe.net = net;
+        add(strobe);
+    }
     // Net ids ascend in netlist order, so sorting by id is sorting by netlist
-    // order without asking the caller for the netlist. A net that is both a
-    // primary output and a PPO is one observation.
-    std::sort(observables.capture.begin(), observables.capture.end());
-    observables.capture.erase(std::unique(observables.capture.begin(), observables.capture.end()),
-                              observables.capture.end());
+    // order without asking the caller for the netlist.
+    std::sort(observables.capture.begin(), observables.capture.end(),
+              [](const FrameObservation& a, const FrameObservation& b) { return a.net < b.net; });
     return observables;
 }
 

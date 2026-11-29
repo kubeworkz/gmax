@@ -307,16 +307,58 @@ void test_observation_order_follows_netlist_order() {
     expect(observables.capture.size() == 4, "three outputs and one new D net are observed");
     bool ascending = true;
     for (std::size_t i = 1; i < observables.capture.size(); ++i) {
-        ascending = ascending && observables.capture[i - 1] < observables.capture[i];
+        ascending = ascending && observables.capture[i - 1].net < observables.capture[i].net;
     }
     expect(ascending, "the capture list is in netlist order and holds no duplicate");
     for (const db::NetId net : primary_outputs) {
         bool found = false;
-        for (const db::NetId observed : observables.capture) {
-            found = found || observed == net;
+        for (const scan::FrameObservation& observed : observables.capture) {
+            found = found || observed.net == net;
         }
         expect(found, "every primary output is observed");
     }
+    for (const scan::FrameObservation& observed : observables.capture) {
+        if (observed.net == net_named(database, "q_a0")) {
+            expect(observed.mask_cycle == scan::kNoCycle,
+                   "a net that is also a primary output is observable");
+            expect(observed.chain == 0, "the merged entry keeps the chain it leaves on");
+        }
+    }
+}
+
+// The decision slice 2 records: a masked PPO stays in the capture list and carries
+// its mask, so the next slice's collapse can grade the D net and mask the compare
+// instead of discovering after the fact that the net was dropped.
+void test_capture_list_carries_the_mask() {
+    const db::DesignDb database = make_database();
+    const std::vector<scan::FrameClock> clocks = clocks_of(database);
+    const std::vector<scan::ScanFrame> frames =
+        scan::build_frames(sequential_procedure(true), two_chain_view(database), clocks);
+    const std::vector<db::NetId> no_primary_outputs;
+    const scan::FrameObservables observables = scan::frame_observables(frames, no_primary_outputs);
+
+    expect(observables.capture.size() == 3, "every captured D net is an entry");
+    const db::NetId masked_net = net_named(database, "d");
+    const db::NetId same_domain_net = net_named(database, "q_a0");
+    const db::NetId unmasked_net = net_named(database, "n_x");
+    for (const scan::FrameObservation& observed : observables.capture) {
+        if (observed.net == masked_net) {
+            expect(observed.mask_cycle == 0, "the masked domain's PPO keeps its mask cycle");
+            expect(observed.chain == 0, "the entry still names the chain the value leaves on");
+        } else if (observed.net == same_domain_net) {
+            expect(observed.mask_cycle == 0, "every cell of the masked domain is masked");
+        } else {
+            expect(observed.net == unmasked_net, "the third entry is the unmasked cell's D net");
+            expect(observed.mask_cycle == scan::kNoCycle, "an unmasked PPO carries no mask");
+        }
+    }
+    bool masked_position = false;
+    for (const scan::FrameObservation& position : observables.unload) {
+        if (position.net == net_named(database, "d")) {
+            masked_position = position.mask_cycle == 0;
+        }
+    }
+    expect(masked_position, "the chain position of the masked value compares as X");
 }
 
 void test_unload_lists_ppos_in_bit_order() {
@@ -373,6 +415,7 @@ int main() {
     test_sequential_reuses_captured_state();
     test_masked_domain_is_unknown_in_the_next_frame();
     test_observation_order_follows_netlist_order();
+    test_capture_list_carries_the_mask();
     test_unload_lists_ppos_in_bit_order();
     test_frames_are_deterministic();
     test_empty_procedure_has_no_frame();

@@ -83,10 +83,11 @@ struct FrameObservation {
     db::NetId net = db::kInvalidId;
     std::uint32_t chain = kNoPosition;
     std::uint32_t bit = kNoPosition;
-    // The cycle whose mask makes this value X, or `kNoCycle` when it is
-    // observable. A masked domain's same-frame D observation is kept in the list
-    // and marked here: the mask lands on the captured state, not on the net that
-    // captured it (design note section 4).
+    // The cycle whose declared mask covers this value, or `kNoCycle` when it is
+    // observable. On an unload position a set value means the chain compares X
+    // there; on a capture observation it records that the domain is masked without
+    // removing the observation, so a consumer can grade the D net and mask its
+    // compare, or exclude it, but never has to guess which happened.
     std::uint32_t mask_cycle = kNoCycle;
 
     friend bool operator==(const FrameObservation&, const FrameObservation&) = default;
@@ -145,16 +146,31 @@ std::vector<ScanFrame> build_frames(const dft::CaptureProcedure& procedure, cons
 // What a graded run may observe (WP-104 section 4), derived from frames rather
 // than assumed. Both lists are a function of the procedure and the map, never of
 // the pattern, so two runs with the same inputs observe the same points.
+//
+// The mask is carried, never subtracted: a masked PPO stays in `capture` with its
+// `mask_cycle` set. Dropping it here would decide silently and irreversibly that
+// the capture-frame value is unusable, and the design note still asks where the
+// mask lands (section 10); a consumer that excludes masked entries can do so from
+// the data, and a consumer that grades the D net keeps it. Collapse and grading in
+// the next slice read this one list, so the mask has to reach them.
 struct FrameObservables {
-    // `capture` order: primary outputs and every mapped PPO, by net id, which is
-    // netlist order -- not chain order -- so the list does not move when a map
-    // reorders chains. Duplicates are removed: a net that is both a primary output
-    // and a PPO is one observation. A masked PPO stays in the list; its mask is
-    // recorded on the frame observation, because the mask lands on the PPI.
-    std::vector<db::NetId> capture;
+    // Primary outputs and every mapped PPO, by net id, which is netlist order --
+    // not chain order -- so the list does not move when a map reorders chains.
+    // Duplicates are merged: a net that is both a primary output and a PPO is one
+    // entry, and it is observable because a primary output is strobed in the
+    // capture frame rather than shifted out, so no chain position masks it.
+    //
+    // For a PPO entry `chain` and `bit` are the position the value leaves the chain
+    // at; for a primary output they are `kNoPosition`. `mask_cycle` is the cycle
+    // whose declared mask covers the entry's domain, or `kNoCycle` when the value
+    // is observable; a set value means the consumer must treat that value as X or
+    // exclude it, and the recorded cycle says why.
+    std::vector<FrameObservation> capture;
     // The unload shift, chain order then bit order within each chain, each chain
     // padded to the longest one. A padding position has an invalid net and compares
-    // as X; it is never an observation.
+    // as X; it is never an observation. A masked position keeps its net and sets
+    // `mask_cycle`, because the chain compares it as X but the bit position is still
+    // where the value would have left.
     std::vector<FrameObservation> unload;
 };
 
