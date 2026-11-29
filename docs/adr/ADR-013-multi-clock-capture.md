@@ -54,6 +54,12 @@ Three kinds are defined, and no others:
 - **sequential**: two or more cycles, one group each, in order. Legal only when
   every domain captured before the last cycle is scanned or masked (section 2).
 
+A procedure with no cycle is none of these kinds. A design whose constraints
+declare no capture clock makes no capture claim, which section 6 reports as
+`absent`; the model marks its kind `none`, a value no profile can declare and no
+procedure with a cycle carries. The three kinds stay the whole vocabulary of
+capture.
+
 The profile (TBD-06) chooses the kind and the order; the SDC decides which
 clocks exist, their groups and their waveforms. When the profile declares no
 procedure, the engine derives one and marks it `derived`: sequential, one
@@ -77,8 +83,32 @@ later cycles read. That value is usable in exactly two ways:
   distinguish "cannot be tested" from "chose to mask" as 9.7 requires.
 
 Anything else is refused (section 4). A mask is recorded in the pattern IR
-(ADR-010) on the cycle and observation it applies to, so replay reproduces it
-exactly.
+(ADR-010) on the cycle and observation it applies to: a pattern carries the cycle
+and group of its compare frame, the input drive, and every observation with its
+expected value and, where the mask applies, the cycle that forced it to X, so a
+replay drops the comparison instead of inventing a value for it.
+
+A masked domain is applied to the run's observation points: every observation
+its state elements reach through combinational logic is forced X, and a fault is
+counted `masked` when it is detected with those observations restored and not
+without them. `masked` sits inside `untestable` in both the collapsed and the raw
+counts, so no coverage denominator moves, and the per-fault list names `masked`
+where an untestable fault names `untestable`.
+
+That record is the pattern IR's smallest slice: one combinational compare frame
+per detected fault, carrying cycle, group, drive, mask and observation, written
+only for a run whose mask removed an observation. Two limits are deliberate. A
+pattern carries no state seeding, so a detection that reads a state element's
+output -- which is every surviving detection of a masked sequential run -- is
+recorded as the claim the run made, not yet as a vector a state-seeded replay can
+reproduce. A replay check enforces the distinction instead of leaving it in prose:
+it drives the recorded inputs through the scalar simulator and compares only the
+unmasked observations, passes for a detection the drive plane determines, and
+fails with `needs state seeding` when the drive leaves an unmasked observation
+unknown -- the fault site or only the observation can be behind the state element.
+Scan frames in ADR-010 close that. A fault the SAT closer resolved has
+no model and therefore no pattern. Both are follow-ups rather than silent gaps:
+the set carries only the faults PODEM produced a vector for.
 
 ### 3. Per-group timing sets
 
@@ -162,13 +192,25 @@ The coverage and manifest reports gain one `capture` object inside the existing
 - `hash`: CRC32 of the canonical procedure payload.
 - In the manifest only, `cycles`: the canonical procedure, one entry per cycle
   with its groups, clocks and edge times.
+- In the manifest only, `inputs.profile`: the profile the run read, as its path
+  and the CRC32 of its bytes, or null when the run had none and the procedure
+  was derived. A masked run is auditable from its own report, because the
+  declaration that excuses it is named there.
+- In the manifest only, `patterns`: the pattern report a masked run wrote, as
+  its path, the CRC32 of its bytes and the pattern count. It is absent when the
+  mask removed no observation, and the schema version stays where it is because
+  the field is additive and no reader may treat its absence as an error.
 
-The procedure payload is canonical: cycles in order, groups in cycle order,
+The procedure payload is canonical: cycles in order, groups in edge order,
 clocks sorted bytewise within a group, numeric fields in one canonical decimal
-encoding. It excludes source paths, comments, whitespace, line and column
-numbers, resolved database IDs, and the `derived` flag, which is provenance
-rather than procedure. Two procedures that differ only in those respects have
-the same `capture.hash`.
+encoding, and one `intermediate <cycle> <clock> <state>` line per clock, sorted
+by clock name, for each domain a non-final cycle captures. The state is keyed by
+the captured domain because that is the domain a later cycle reads; a domain the
+cycle leaves unpulsed is not intermediate at that cycle and is not written, and
+the final cycle writes no such line. It excludes source paths, comments,
+whitespace, line and column numbers, resolved database IDs, and the `derived`
+flag, which is provenance rather than procedure. Two procedures that differ only
+in those respects have the same `capture.hash`.
 
 `constraints_hash` does not change. A procedure is how constraints are used, not
 a constraint, so it stays out of the payload in ADR-012 section 2; every

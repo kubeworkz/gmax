@@ -12,6 +12,9 @@ add_library(gmax_core STATIC
   db/dfdb.cpp
   db/string_table.cpp
   dft/capture.cpp
+  dft/capture_refusal.cpp
+  dft/capture_crossing.cpp
+  dft/capture_mask.cpp
   dft/capture_profile.cpp
   frontend/decompose.cpp
   frontend/diagnostics.cpp
@@ -22,6 +25,7 @@ add_library(gmax_core STATIC
   frontend/sdc_constraints.cpp
   frontend/yosys.cpp
   frontend/yosys_recipe.cpp
+  pattern/replay.cpp
   report/report.cpp
   sim/fault.cpp
   sim/logic.cpp)
