@@ -15,9 +15,12 @@
 #include "core/dft/capture_crossing.h"
 #include "core/dft/capture_profile.h"
 #include "core/dft/capture_refusal.h"
+#include "core/dft/scan_frame.h"
+#include "core/dft/scan_map.h"
 
 namespace db = gmax::db;
 namespace dft = gmax::dft;
+namespace scan = gmax::scan;
 
 namespace {
 
@@ -556,12 +559,107 @@ void test_false_path_warnings() {
            "a clock the procedure never pulses is not evaluated");
 }
 
+// WP-104 section 4: with a map, condition 2 counts the cells the map holds rather
+// than the cells the netlist labels scan. The view stores clock nets, so the pass
+// resolves a procedure's clock names through the same FrameClock list the frame
+// builder takes; a domain the map does not cover counts as nothing mapped.
+void test_intermediate_state_map() {
+    using dft::CaptureRefusalCode;
+    const db::Constraints constraints = make_constraints();
+    const dft::CaptureProcedure sequence = make_procedure(
+        dft::CaptureKind::Sequential, {cycle_of({make_group(constraints, {"clk_a"}, 0.0)}),
+                                       cycle_of({make_group(constraints, {"clk_b"}, 0.0)})});
+    const std::vector<db::ClockGateCount> counts = {
+        {"clk_a", 8, 8, 8},
+        {"clk_b", 1, 1, 0},
+    };
+    const std::vector<scan::FrameClock> clocks = {{"clk_a", 100}, {"clk_b", 200}};
+
+    const auto view_of = [](const std::size_t on_clk_a, const std::size_t on_clk_b) {
+        scan::ScanView view;
+        view.derived = false;
+        db::GateId cell = 0;
+        for (std::size_t i = 0; i < on_clk_a + on_clk_b; ++i) {
+            scan::ScanCellView entry;
+            entry.cell = cell;
+            entry.q_net = 500 + cell;
+            entry.d_net = 300;
+            entry.clock_net = i < on_clk_a ? 100 : 200;
+            view.cells.push_back(entry);
+            ++cell;
+        }
+        return view;
+    };
+    const auto refusals_for = [&](const dft::CaptureProcedure& procedure,
+                                  const std::vector<db::ClockGateCount>& design_counts,
+                                  const scan::ScanView& view,
+                                  const std::vector<scan::FrameClock>& resolved) {
+        return dft::find_capture_refusals(procedure, constraints, design_counts, view, resolved);
+    };
+
+    // Every element the domain captures is in the map: usable without a mask.
+    expect(!has_code(refusals_for(sequence, counts, view_of(8, 0), clocks),
+                     CaptureRefusalCode::IntermediateState),
+           "a fully mapped domain is not refused");
+
+    // Two cells left out of every chain: the set test refuses where the count
+    // predicate (eight scan cells) accepts, and the fact counts only the mapped ones.
+    const std::vector<dft::CaptureRefusal> unstitched =
+        refusals_for(sequence, counts, view_of(6, 0), clocks);
+    expect(has_code(unstitched, CaptureRefusalCode::IntermediateState),
+           "a partially mapped domain is refused");
+    expect(fact_of(unstitched, CaptureRefusalCode::IntermediateState) ==
+               "6 of 8 flops on 'clk_a' are scan cells",
+           "the fact counts the mapped cells, not the scan-labelled ones");
+    expect(detail_of(unstitched, CaptureRefusalCode::IntermediateState) ==
+               "domain 'clk_a' in cycle 0 is neither fully scanned nor masked",
+           "the detail names the cycle and the clock");
+
+    // The declaration still wins: a masked domain is never asked.
+    dft::CaptureProcedure masked = sequence;
+    masked.cycles[0].intermediate = {{"clk_a", dft::CaptureIntermediateState::Masked}};
+    expect(!has_code(refusals_for(masked, counts, view_of(6, 0), clocks),
+                     CaptureRefusalCode::IntermediateState),
+           "a masked domain is not refused by a partial map");
+
+    // The final cycle owns no intermediate value, so an unstitched final domain is
+    // not refused however little of it is mapped.
+    const dft::CaptureProcedure late = make_procedure(
+        dft::CaptureKind::Sequential, {cycle_of({make_group(constraints, {"clk_b"}, 0.0)}),
+                                       cycle_of({make_group(constraints, {"clk_a"}, 0.0)})});
+    expect(!has_code(refusals_for(late, counts, view_of(6, 1), clocks),
+                     CaptureRefusalCode::IntermediateState),
+           "an unstitched final domain is not asked about");
+
+    // A latch-only domain captures no edge element: the denominator is `captured`,
+    // so the pass stays silent whatever the map says, as the count predicate does.
+    const std::vector<db::ClockGateCount> latches = {
+        {"clk_a", 4, 0, 0},
+        {"clk_b", 1, 1, 0},
+    };
+    expect(!has_code(refusals_for(sequence, latches, view_of(0, 0), clocks),
+                     CaptureRefusalCode::IntermediateState),
+           "a domain with no captured element is not asked about");
+
+    // A domain no chain mentions counts as nothing mapped, and so does a clock the
+    // caller could not resolve: neither is silently treated as scanned.
+    expect(fact_of(refusals_for(sequence, counts, view_of(0, 0), clocks),
+                   CaptureRefusalCode::IntermediateState) ==
+               "0 of 8 flops on 'clk_a' are scan cells",
+           "a domain the map does not mention counts nothing");
+    const std::vector<scan::FrameClock> unresolved = {{"clk_b", 200}};
+    expect(has_code(refusals_for(sequence, counts, view_of(8, 0), unresolved),
+                    CaptureRefusalCode::IntermediateState),
+           "an unresolved clock counts nothing rather than everything");
+}
+
 int main() {
     test_code_names();
     test_clean_procedure();
     test_simultaneous_across_groups();
     test_shared_edge();
     test_intermediate_state();
+    test_intermediate_state_map();
     test_group_timing();
     test_clock_repeated();
     test_no_capture_clock();

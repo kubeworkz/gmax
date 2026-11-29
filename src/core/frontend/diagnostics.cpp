@@ -66,6 +66,10 @@ std::string_view diagnostic_code_name(const DiagnosticCode code) {
         return "capture-profile-invalid";
     case DiagnosticCode::CaptureProfileUnknownClock:
         return "capture-profile-unknown-clock";
+    case DiagnosticCode::ScanMapSyntax:
+        return "scan-map-syntax";
+    case DiagnosticCode::ScanMapInvalid:
+        return "scan-map-invalid";
     }
     return "unknown";
 }

@@ -7,6 +7,8 @@
 #include "core/db/flat.h"
 #include "core/db/ids.h"
 #include "core/db/status.h"
+#include "core/db/string_table.h"
+#include "core/frontend/diagnostics.h"
 
 namespace gmax::scan {
 
@@ -107,5 +109,49 @@ std::string canonical_chain_map_payload(const ChainMap& map);
 // run-input hashes. A map is an input to grading once the observation set depends
 // on it, so a run records which map produced its coverage.
 std::uint32_t chain_map_hash(const ChainMap& map);
+
+// WP-104 slice 4's provisional `--scan-map` document, the one intake surface the
+// set predicate needs to be testable: the plan's boundary case, a scan-labelled
+// cell that is in no chain, cannot be said through a derived map.
+//
+//   {
+//     "scan_enable": "se",
+//     "chains": [
+//       {"name": "chain0", "scan_in": "si", "scan_out": "so",
+//        "cells": ["n_a0", "n_a1"]}
+//     ]
+//   }
+//
+// A cell is named by the net it drives, because the flattened netlist keeps no
+// per-gate name: `n_a0` is the Q net of the scan cell it identifies. `chains` is
+// ordered and each chain's `cells` is in bit order, bit 0 first, exactly as the
+// model's `ScanChain` reads it. `name`, `scan_in`, `scan_out` and `scan_enable`
+// are optional and empty when absent. Unknown keys are ignored, so a newer
+// document does not fail an older reader, and nothing is written back to a
+// `.dfdb` -- the document is a description, not an edit.
+//
+// This is a test surface, not an interface: WP-102 owns the real map, and when it
+// lands this adapter is replaced rather than extended.
+struct ChainMapReadResult {
+    // False when any error diagnostic was raised. `map` is unspecified then and
+    // must not be used.
+    bool ok = false;
+    ChainMap map;
+    std::vector<frontend::Diagnostic> diagnostics;
+};
+
+// Reads one map document against the design it describes. A cell the document
+// names that the design does not have, a net no scan cell drives, or a cell named
+// twice is refused rather than dropped, so a partial map cannot pass as a whole
+// one. `source` names the file in diagnostics and defaults to a placeholder for
+// tests.
+ChainMapReadResult read_chain_map(std::string_view text, const db::FlatNetlist& flat,
+                                  const db::StringTable& strings,
+                                  std::string_view source = "<scan-map>");
+
+// Reads one map document from `path`. A file that cannot be opened is a
+// diagnostic like any other, so the caller reports I/O and syntax the same way.
+ChainMapReadResult read_chain_map_file(const std::string& path, const db::FlatNetlist& flat,
+                                       const db::StringTable& strings);
 
 }  // namespace gmax::scan
