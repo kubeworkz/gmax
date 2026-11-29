@@ -43,6 +43,9 @@ enum class DiagnosticCode : std::uint8_t {
     CaptureProfileSyntax,
     CaptureProfileInvalid,
     CaptureProfileUnknownClock,
+    // WP-104 slice 4: the provisional `--scan-map` document.
+    ScanMapSyntax,
+    ScanMapInvalid,
 };
 
 std::string_view diagnostic_code_name(DiagnosticCode code);

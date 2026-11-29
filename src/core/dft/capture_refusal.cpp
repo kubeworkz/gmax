@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -9,6 +10,8 @@
 
 #include "core/db/constraints.h"
 #include "core/dft/capture.h"
+#include "core/dft/scan_frame.h"
+#include "core/dft/scan_map.h"
 
 namespace gmax::dft {
 namespace {
@@ -188,18 +191,48 @@ const db::ClockGateCount* find_clock_gates(const std::vector<db::ClockGateCount>
     return nullptr;
 }
 
+// How many of a domain's captured cells the map holds: every cell whose sampled
+// clock net is the net the domain's name resolves to. A name that resolves to no
+// net counts nothing, which is the right answer for a clock no mapped cell samples.
+std::size_t mapped_cells(const scan::ScanView& view, const std::span<const scan::FrameClock> clocks,
+                         const std::string& clock) {
+    db::NetId net = db::kInvalidId;
+    for (const scan::FrameClock& resolved : clocks) {
+        if (resolved.name == clock) {
+            net = resolved.net;
+            break;
+        }
+    }
+    if (net == db::kInvalidId) {
+        return 0;
+    }
+    std::size_t count = 0;
+    for (const scan::ScanCellView& cell : view.cells) {
+        if (cell.clock_net == net) {
+            ++count;
+        }
+    }
+    return count;
+}
+
 // Condition 2: a domain a non-final cycle captures holds a value later cycles read,
 // so it is usable only when every element that captures it is a scan cell, or when
 // the cycle declares that domain masked. A cycle that states nothing keeps section
 // 2's `scanned` default, so the question is asked of the domains the cycle captures
 // rather than of the entries the profile happened to write.
 //
-// The counts are `captured` and `scan_cells`, never `gates`: a lockup latch samples
-// the same clock but no capture cycle pulses it, so counting it would refuse the
-// designs section 5 accepts. Without a design view the pass says nothing, like
-// condition 5.
+// The denominator is `captured`, never `gates`: a lockup latch samples the same
+// clock but no capture cycle pulses it, so counting it would refuse the designs
+// section 5 accepts. Without a design view the pass says nothing, like condition 5.
+//
+// The numerator is the map when the caller has one, and the netlist's scan-cell
+// count otherwise. The two agree for a derived map by construction; they part for a
+// partial map, where a cell the design labels scan is in no chain and must not
+// count as scanned (WP-104 section 4).
 void check_intermediate_state(const CaptureProcedure& procedure,
                               const std::vector<db::ClockGateCount>& clock_gates,
+                              const scan::ScanView* scan_view,
+                              const std::span<const scan::FrameClock> clocks,
                               std::vector<CaptureRefusal>& refusals) {
     if (clock_gates.empty()) {
         return;
@@ -213,17 +246,21 @@ void check_intermediate_state(const CaptureProcedure& procedure,
                     continue;
                 }
                 const db::ClockGateCount* counts = find_clock_gates(clock_gates, clock);
-                if (counts == nullptr || counts->captured == 0 ||
-                    counts->scan_cells == counts->captured) {
+                if (counts == nullptr || counts->captured == 0) {
+                    continue;
+                }
+                const std::size_t scanned = scan_view != nullptr
+                                                ? mapped_cells(*scan_view, clocks, clock)
+                                                : counts->scan_cells;
+                if (scanned >= counts->captured) {
                     continue;
                 }
                 CaptureRefusal refusal;
                 refusal.code = CaptureRefusalCode::IntermediateState;
                 refusal.detail = "domain '" + clock + "' in cycle " + std::to_string(c) +
                                  " is neither fully scanned nor masked";
-                refusal.fact = std::to_string(counts->scan_cells) + " of " +
-                               std::to_string(counts->captured) + " flops on '" + clock +
-                               "' are scan cells";
+                refusal.fact = std::to_string(scanned) + " of " + std::to_string(counts->captured) +
+                               " flops on '" + clock + "' are scan cells";
                 refusals.push_back(std::move(refusal));
             }
         }
@@ -356,7 +393,24 @@ find_capture_refusals(const CaptureProcedure& procedure, const db::Constraints& 
     // run reports every reason instead of one reason per run.
     check_group_domains(procedure, constraints, refusals);
     check_shared_edge(procedure, refusals);
-    check_intermediate_state(procedure, clock_gates, refusals);
+    check_intermediate_state(procedure, clock_gates, nullptr, {}, refusals);
+    check_group_timing(procedure, constraints, refusals);
+    check_clock_repeated(procedure, refusals);
+    check_no_capture_clock(procedure, clock_gates, refusals);
+
+    sort_capture_refusals(refusals);
+    return refusals;
+}
+
+std::vector<CaptureRefusal>
+find_capture_refusals(const CaptureProcedure& procedure, const db::Constraints& constraints,
+                      const std::vector<db::ClockGateCount>& clock_gates,
+                      const scan::ScanView& scan_view,
+                      const std::span<const scan::FrameClock> clocks) {
+    std::vector<CaptureRefusal> refusals;
+    check_group_domains(procedure, constraints, refusals);
+    check_shared_edge(procedure, refusals);
+    check_intermediate_state(procedure, clock_gates, &scan_view, clocks, refusals);
     check_group_timing(procedure, constraints, refusals);
     check_clock_repeated(procedure, refusals);
     check_no_capture_clock(procedure, clock_gates, refusals);

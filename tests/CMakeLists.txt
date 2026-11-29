@@ -139,6 +139,16 @@ add_test(NAME cli.capture-refusal-intermediate
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-capture-refusal-intermediate
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/capture_refusal_intermediate.cmake)
 
+# WP-104 section 4: condition 2 is a membership test over the map, so a design whose
+# cells are all labelled scan but only six of eight are stitched refuses with 6 of 8,
+# while the same design grades with no map and with a complete one.
+add_test(NAME cli.capture-refusal-unstitched
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:capture_refusal_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-capture-refusal-unstitched
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/capture_refusal_unstitched.cmake)
+
 # ADR-013 section 2's masked state: a masked domain's observation becomes X, so the
 # faults that needed it are counted masked inside untestable, with the denominators
 # and the per-fault distinction the ADR's test list names.

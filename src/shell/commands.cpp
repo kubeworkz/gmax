@@ -180,8 +180,8 @@ const OptionValue* find_option(const Invocation& invocation, const std::string_v
 // a run-level failure without a refusal code -- none of the six conditions judged a
 // procedure that never existed. The object path inside the document names the place to
 // fix, and the message already names the file, so no zero line number is printed.
-void print_profile_diagnostics(const std::vector<frontend::Diagnostic>& diagnostics,
-                               std::ostream& err) {
+void print_document_diagnostics(const std::vector<frontend::Diagnostic>& diagnostics,
+                                std::ostream& err) {
     for (const frontend::Diagnostic& diagnostic : diagnostics) {
         err << "gmax: " << frontend::diagnostic_code_name(diagnostic.code) << ": "
             << diagnostic.message;
@@ -588,7 +588,7 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         if (!profile.ok) {
             // Section 4: the findings print, the run exits 2 and writes nothing. The
             // check runs before the fault list is read, like every other refusal.
-            print_profile_diagnostics(profile.diagnostics, err);
+            print_document_diagnostics(profile.diagnostics, err);
             return ExitCode::Design;
         }
     }
@@ -604,30 +604,31 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
     // ADR-013 section 5: DFT003 is a question about the design, so it is a second
     // pass over the same procedure. Both passes are merged before the block is
     // written, so one run reports every reason instead of one reason per run.
-    std::vector<gmax::dft::CaptureRefusal> capture_refusals =
-        gmax::dft::find_capture_refusals(capture_procedure, database.constraints(), clock_gates);
-    const std::vector<gmax::dft::CaptureRefusal> crossing_refusals =
-        gmax::dft::find_crossing_refusals(capture_procedure, database.constraints(),
-                                          database.flat(), database.strings());
-    capture_refusals.insert(capture_refusals.end(), crossing_refusals.begin(),
-                            crossing_refusals.end());
-    gmax::dft::sort_capture_refusals(capture_refusals);
-    if (!capture_refusals.empty()) {
-        gmax::dft::write_capture_refusals(err, capture_refusals);
-        return ExitCode::Design;
+    // WP-104 slice 4: the map is a run input and condition 2's set test reads it, so
+    // it is read and validated here, before the refusal block. A `--scan-map`
+    // document the design cannot satisfy stops the run like the profile it
+    // describes; without one the map is still the derived fallback.
+    const OptionValue* scan_map_option = find_option(invocation, "scan-map");
+    if (scan_map_option != nullptr && scan_map_option->value.empty()) {
+        err << "gmax: scan-map path must not be empty\n";
+        return ExitCode::Usage;
     }
-    for (const std::string& clock : dropped_clocks) {
-        err << "gmax: warning: clock '" << clock
-            << "' clocks no state-holding gate and was left out of the capture procedure\n";
+    bool has_declared_map = false;
+    scan::ChainMap chain_map;
+    if (scan_map_option != nullptr) {
+        const scan::ChainMapReadResult map_result =
+            scan::read_chain_map_file(scan_map_option->value, database.flat(), database.strings());
+        if (!map_result.ok) {
+            // Section 4's refusal contract applies to the map too: the findings print,
+            // the run exits 2 and writes nothing.
+            print_document_diagnostics(map_result.diagnostics, err);
+            return ExitCode::Design;
+        }
+        chain_map = map_result.map;
+        has_declared_map = true;
+    } else {
+        chain_map = scan::derive_chain_map(database.flat());
     }
-
-    // WP-104 sections 3 and 4: the observation set and the PPI seeding come from
-    // the frame model, not from the primary-output list. The chain map is the
-    // fallback map until WP-102 lands, so a pre-stitch design grades with its scan
-    // cells as pseudo-primary inputs and their D inputs as observables. A map the
-    // netlist cannot satisfy stops the run before grading, like every other input
-    // the run cannot apply.
-    const scan::ChainMap chain_map = scan::derive_chain_map(database.flat());
     scan::ScanView scan_view;
     const db::Status view_status = scan::build_scan_view(chain_map, database.flat(), scan_view);
     if (!view_status.ok()) {
@@ -635,7 +636,8 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         return ExitCode::Design;
     }
     // A procedure names clocks; a cell carries only its clock net. Resolving the two
-    // here, once, is what keeps the frame builder name-free.
+    // here, once, keeps the frame builder name-free, and the set test needs the same
+    // resolution: a view stores a clock net, a procedure a clock name.
     std::vector<scan::FrameClock> frame_clocks;
     for (const scan::ScanCellView& cell : scan_view.cells) {
         const std::string name = net_name(database, cell.clock_net);
@@ -655,6 +657,33 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
             frame_clocks.push_back(scan::FrameClock{name, cell.clock_net});
         }
     }
+
+    // The declared map decides condition 2 by membership; otherwise the netlist's own
+    // scan-cell counts do, so a derived-map run prints the number it always printed.
+    std::vector<gmax::dft::CaptureRefusal> capture_refusals =
+        has_declared_map
+            ? gmax::dft::find_capture_refusals(capture_procedure, database.constraints(),
+                                               clock_gates, scan_view, frame_clocks)
+            : gmax::dft::find_capture_refusals(capture_procedure, database.constraints(),
+                                               clock_gates);
+    const std::vector<gmax::dft::CaptureRefusal> crossing_refusals =
+        gmax::dft::find_crossing_refusals(capture_procedure, database.constraints(),
+                                          database.flat(), database.strings());
+    capture_refusals.insert(capture_refusals.end(), crossing_refusals.begin(),
+                            crossing_refusals.end());
+    gmax::dft::sort_capture_refusals(capture_refusals);
+    if (!capture_refusals.empty()) {
+        gmax::dft::write_capture_refusals(err, capture_refusals);
+        return ExitCode::Design;
+    }
+    for (const std::string& clock : dropped_clocks) {
+        err << "gmax: warning: clock '" << clock
+            << "' clocks no state-holding gate and was left out of the capture procedure\n";
+    }
+
+    // WP-104 section 3: the frames, and the observation set they produce, come from the
+    // map validated above, so a pre-stitch design grades with its scan cells as
+    // pseudo-primary inputs and their D inputs as observables.
     const std::vector<scan::ScanFrame> frames =
         scan::build_frames(capture_procedure, scan_view, frame_clocks);
     const scan::FrameObservables frame_observations = scan::frame_observables(frames, observables);
@@ -1479,6 +1508,7 @@ bool register_commands(Cli& cli, std::string& error) {
     };
     run_spec.options = {
         {"profile", "capture.json", "capture procedure declaration; derived when absent"},
+        {"scan-map", "map.json", "scan chain map; derived from the scan cells when absent"},
         {"threads", "N", "worker threads; 1 (the default) stays single-threaded"},
     };
     if (!cli.add_command(std::move(run_spec), run_atpg_handler, error)) {
