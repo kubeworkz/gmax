@@ -1,0 +1,98 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "core/db/flat.h"
+#include "core/db/ids.h"
+#include "core/db/status.h"
+
+namespace gmax::scan {
+
+// WP-104 section 3.1: the chain map a stitched design produces and the frame
+// model consumes. WP-102 owns the real map; until it lands, derive_chain_map
+// describes what the netlist already contains so the frame path has an input.
+//
+// The map is a description, not a rewrite: it adds no net and no id, so a fault
+// list built before it stays valid, and nothing here is written back to the
+// database.
+struct ScanChain {
+    // Diagnostic label. Empty for a derived chain, which has no physical identity.
+    std::string name;
+    // Bit order, bit 0 first: `cells[0]` sits nearest the scan-out pin, so its
+    // captured value leaves the chain first and its load value enters last.
+    std::vector<db::GateId> cells;
+    // Scan pins by name, because a pin is not a net the flattened netlist holds.
+    // Empty when the map is derived and nothing is stitched.
+    std::string scan_in;
+    std::string scan_out;
+
+    friend bool operator==(const ScanChain&, const ScanChain&) = default;
+};
+
+struct ChainMap {
+    // Chain order is part of the map: the load frame visits chains in this order
+    // and the unload list follows it, so two maps that differ only in chain order
+    // are different maps.
+    std::vector<ScanChain> chains;
+    // The scan-enable net, empty when unresolved (always, for a derived map).
+    std::string scan_enable;
+    // True when derive_chain_map built this map: no cell is physically loadable,
+    // the map is not a chain assignment, and a run records the provenance so no
+    // output is ambiguous about which map produced it.
+    bool derived = false;
+
+    friend bool operator==(const ChainMap&, const ChainMap&) = default;
+};
+
+// The fallback map of WP-104 section 3.1: one unnamed chain holding every
+// GateType::ScanCell in netlist gate order, bit order equal to that order, no
+// scan-in or scan-out pin and no scan-enable. It is deterministic by
+// construction, because gate order is, and it is not a physical chain: callers
+// must keep `derived` set and must never write it out as one.
+//
+// A design with no scan cell yields no chains at all, and the map still reports
+// `derived: true`, so an empty map and "no map" stay distinguishable.
+ChainMap derive_chain_map(const db::FlatNetlist& flat);
+
+// One mapped cell's frame roles (WP-104 section 3.2): Q is the pseudo-primary
+// input the load frame drives or the previous capture produced, and D is the
+// pseudo-primary output the capture frame observes. Both nets already exist in
+// the netlist -- Q is `out_net[cell]` and D is the cell's first fanin, the slot
+// the clock's neighbour has always been -- so the view names ids, not new nets.
+struct ScanCellView {
+    db::GateId cell = db::kInvalidId;
+    db::NetId q_net = db::kInvalidId;
+    db::NetId d_net = db::kInvalidId;
+    db::NetId clock_net = db::kInvalidId;
+    // Chain index and bit position in the map, so a frame can place the cell
+    // without searching and a compare can follow bit order.
+    std::uint32_t chain = 0;
+    std::uint32_t bit = 0;
+
+    friend bool operator==(const ScanCellView&, const ScanCellView&) = default;
+};
+
+struct ScanView {
+    // Chain order, then bit order within each chain.
+    std::vector<ScanCellView> cells;
+    // Copied from the map: true when the view describes the fallback map rather
+    // than a stitched one.
+    bool derived = false;
+
+    friend bool operator==(const ScanView&, const ScanView&) = default;
+};
+
+// Builds the PPI/PPO view over `map`. A cell the map does not name is absent, so
+// an unmapped Dff or Dlat stays an ordinary sequential element: it is not a
+// pseudo-primary input and its D input is not an observation.
+//
+// A map the netlist cannot satisfy is refused rather than trimmed, because
+// silently dropping a cell would make a partial map look complete: a cell id the
+// netlist does not have, a gate that is not a scan cell, a cell named twice, or a
+// cell without a data and clock fanin and an output net. On failure `out` is left
+// unspecified and must not be used.
+db::Status build_scan_view(const ChainMap& map, const db::FlatNetlist& flat, ScanView& out);
+
+}  // namespace gmax::scan
