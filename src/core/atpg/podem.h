@@ -45,8 +45,15 @@ struct PodemResult {
 // an X-path to an observable. `constraints` are resolved case-analysis values,
 // applied as hard assignments before activation (ADR-012 section 4); the CLI
 // layer is intentionally not involved.
+//
+// `ppi_nets` are the pseudo-primary inputs the run may set: the Q nets of mapped
+// scan cells that a load frame or an earlier capture seeds (WP-104 section 3.2).
+// The search treats one as a free source, so it can be assigned like a primary
+// input and a fault behind it is reachable; a net that is not listed stays a
+// state element, which is the X case and blocks propagation as before.
 PodemResult run_podem(const db::FlatNetlist& netlist, const sim::Fault& fault,
                       std::span<const db::NetId> observables, PodemBudget budget = {},
-                      std::span<const db::CaseAssignment> constraints = {});
+                      std::span<const db::CaseAssignment> constraints = {},
+                      std::span<const db::NetId> ppi_nets = {});
 
 }  // namespace gmax::atpg

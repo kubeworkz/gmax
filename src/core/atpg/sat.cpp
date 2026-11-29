@@ -438,9 +438,20 @@ class FaultMiter {
   public:
     FaultMiter(const db::FlatNetlist& netlist, const sim::Fault& fault,
                const std::span<const db::NetId> observables, const SatNow now,
-               const std::span<const db::CaseAssignment> constraints, ISatSolver& solver)
+               const std::span<const db::CaseAssignment> constraints, ISatSolver& solver,
+               const std::span<const db::NetId> ppi_nets)
         : netlist_(netlist), fault_(fault), observables_(observables.begin(), observables.end()),
-          constraints_(constraints.begin(), constraints.end()), solver_(solver), now_(now) {}
+          constraints_(constraints.begin(), constraints.end()), solver_(solver), now_(now) {
+        ppi_.assign(netlist_.net_count(), 0);
+        for (const db::NetId net : ppi_nets) {
+            if (net < netlist_.net_count() && netlist_.driver[net] != db::kPrimaryInput &&
+                netlist_.driver[net] != db::kInvalidId &&
+                netlist_.driver[net] < netlist_.gate_count() &&
+                netlist_.type[netlist_.driver[net]] == db::GateType::ScanCell) {
+                ppi_[net] = 1;
+            }
+        }
+    }
 
     SatFaultResult run(const std::size_t max_conflicts, const std::uint64_t max_time_ms) {
         SatFaultResult result;
@@ -500,6 +511,14 @@ class FaultMiter {
             }
             add_equal(good_[net], faulty_[net]);
         }
+        // A seeded PPI carries the loaded vector's value in both circuits, so it is
+        // tied like a primary input rather than left free per copy.
+        for (db::NetId net = 0; net < netlist_.net_count(); ++net) {
+            if (ppi_[net] == 0 || net == fault_.net) {
+                continue;
+            }
+            add_equal(good_[net], faulty_[net]);
+        }
 
         // ADR-012 section 4: a case value is a hard assignment in both circuits.
         // Asserting it before the activation clause means a value that contradicts
@@ -535,6 +554,11 @@ class FaultMiter {
             }
             const db::GateType type = netlist_.type[gate];
             if (is_source_or_state(type)) {
+                // A seeded PPI is a free variable, not a gate: it carries no
+                // relation, so it is skipped exactly as a source gate is.
+                if (type == db::GateType::ScanCell && out < ppi_.size() && ppi_[out] != 0) {
+                    continue;
+                }
                 return false;
             }
             if (out != fault_.net && !encode_gate(good_, gate)) {
@@ -663,7 +687,8 @@ class FaultMiter {
     SatFaultStatus replay_model() const {
         std::vector<sim::Logic4> values(netlist_.net_count(), sim::Logic4::X);
         for (db::NetId net = 0; net < netlist_.net_count(); ++net) {
-            if (netlist_.driver[net] == db::kPrimaryInput) {
+            const bool ppi = net < ppi_.size() && ppi_[net] != 0;
+            if (netlist_.driver[net] == db::kPrimaryInput || ppi) {
                 values[net] =
                     solver_.model_value(good_[net]) ? sim::Logic4::One : sim::Logic4::Zero;
             }
@@ -681,6 +706,8 @@ class FaultMiter {
     const db::FlatNetlist& netlist_;
     const sim::Fault& fault_;
     std::vector<db::NetId> observables_;
+    // One flag per net: 1 when the net is a seeded scan-cell Q.
+    std::vector<std::uint8_t> ppi_;
     const std::vector<db::CaseAssignment> constraints_;
     ISatSolver& solver_;
     std::vector<int> good_;
@@ -694,10 +721,10 @@ class FaultMiter {
 SatFaultResult check_fault(const db::FlatNetlist& netlist, const sim::Fault& fault,
                            const std::span<const db::NetId> observables,
                            const std::size_t max_conflicts, const std::uint64_t max_time_ms,
-                           const SatNow now,
-                           const std::span<const db::CaseAssignment> constraints) {
+                           const SatNow now, const std::span<const db::CaseAssignment> constraints,
+                           const std::span<const db::NetId> ppi_nets) {
     const std::unique_ptr<ISatSolver> solver = make_internal_sat_solver();
-    FaultMiter miter(netlist, fault, observables, now, constraints, *solver);
+    FaultMiter miter(netlist, fault, observables, now, constraints, *solver, ppi_nets);
     return miter.run(max_conflicts, max_time_ms);
 }
 

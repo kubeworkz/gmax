@@ -95,4 +95,17 @@ struct ScanView {
 // unspecified and must not be used.
 db::Status build_scan_view(const ChainMap& map, const db::FlatNetlist& flat, ScanView& out);
 
+// The canonical payload the map's run-input hash is computed over: the
+// scan-enable, then each chain's name, scan pins and cells in bit order. The
+// `derived` flag is provenance rather than map, so it is excluded and the
+// manifest records it beside the hash; two runs with the same chains therefore
+// share one hash whether the map was stitched or derived, which is the same rule
+// the capture payload follows for its own flag.
+std::string canonical_chain_map_payload(const ChainMap& map);
+
+// CRC32 of the canonical payload, printed as eight hex digits like the other
+// run-input hashes. A map is an input to grading once the observation set depends
+// on it, so a run records which map produced its coverage.
+std::uint32_t chain_map_hash(const ChainMap& map);
+
 }  // namespace gmax::scan

@@ -70,11 +70,17 @@ struct SatFaultResult {
 // `constraints` are resolved case-analysis values, asserted as unit clauses on
 // both miter copies (ADR-012 section 4), so a value that contradicts the defect
 // makes the miter UNSAT, which is reported as Untestable.
+// `ppi_nets` are the seeded pseudo-primary inputs of WP-104 section 3.2: a net the
+// chain map makes controllable. They are encoded as free variables shared by both
+// circuits, exactly as a primary input is, so the same pattern drives the good and
+// the faulty copy; a state element outside that list still makes the query
+// unsupported, because its value is not implied by any input.
 SatFaultResult check_fault(const db::FlatNetlist& netlist, const sim::Fault& fault,
                            std::span<const db::NetId> observables,
                            std::size_t max_conflicts = 1000000, std::uint64_t max_time_ms = 0,
                            SatNow now = nullptr,
-                           std::span<const db::CaseAssignment> constraints = {});
+                           std::span<const db::CaseAssignment> constraints = {},
+                           std::span<const db::NetId> ppi_nets = {});
 
 // The deterministic in-tree CDCL implementation used by the P0 smoke path.
 // Production adapters for CaDiCaL and MiniSat implement the same interface.

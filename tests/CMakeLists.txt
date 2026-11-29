@@ -149,6 +149,35 @@ add_test(NAME cli.capture-mask
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-capture-mask
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/capture_mask.cmake)
 
+# WP-104 section 4: the capture-frame observation list is the run's observation set,
+# so a fault reachable only at a scan cell's D input is detected, and the manifest
+# names the chain map the set came from.
+add_test(NAME cli.capture-frame-observation
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:capture_refusal_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-capture-frame-observation
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/capture_frame_observation.cmake)
+
+# WP-104 section 3.2: a mapped scan cell's Q is a seeded pseudo-primary input, so a
+# fault behind it is reachable; the same logic behind a plain flop stays untestable.
+add_test(NAME cli.capture-frame-seed
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:capture_refusal_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-capture-frame-seed
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/capture_frame_seed.cmake)
+
+# WP-104 sections 3.2 and 4: a masked domain's PPIs are X in the next frame, so a
+# fault that needs that state is masked, while the capturing frame's D observation
+# survives with the cycle that masked it.
+add_test(NAME cli.capture-frame-mask
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:capture_refusal_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-capture-frame-mask
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/capture_frame_mask.cmake)
+
 # ADR-010/ADR-013: a masked run's pattern report replays through the scalar
 # simulator against its unmasked observations, and a pattern that needs a state
 # seed fails the check loudly instead of passing as a replayable vector.

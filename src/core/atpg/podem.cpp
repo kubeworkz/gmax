@@ -92,7 +92,8 @@ class PodemSearch {
   public:
     PodemSearch(const db::FlatNetlist& netlist, const sim::Fault& fault,
                 const std::span<const db::NetId> observables, const PodemBudget budget,
-                const std::span<const db::CaseAssignment> constraints)
+                const std::span<const db::CaseAssignment> constraints,
+                const std::span<const db::NetId> ppi_nets)
         : netlist_(netlist), fault_(fault), observables_(observables.begin(), observables.end()),
           constraints_(constraints.begin(), constraints.end()), budget_(budget), engine_(netlist),
           defect_(activation_value(fault.stuck)) {
@@ -103,6 +104,20 @@ class PodemSearch {
                 valid_ = false;
             } else {
                 observable_[net] = 1;
+            }
+        }
+        // A PPI is a Q net the run may drive. The list is filtered to nets the
+        // netlist really sources from a scan cell, so the parameter cannot turn an
+        // arbitrary net into a primary input.
+        ppi_.assign(netlist_.net_count(), 0);
+        for (const db::NetId net : ppi_nets) {
+            if (net >= netlist_.net_count()) {
+                valid_ = false;
+            } else if (netlist_.driver[net] != db::kPrimaryInput &&
+                       netlist_.driver[net] != db::kInvalidId &&
+                       netlist_.driver[net] < netlist_.gate_count() &&
+                       netlist_.type[netlist_.driver[net]] == db::GateType::ScanCell) {
+                ppi_[net] = 1;
             }
         }
         start_ = Clock::now();
@@ -702,6 +717,18 @@ class PodemSearch {
             }
         }
 
+        if (ppi_[net] != 0) {
+            // A seeded scan-cell Q is a free source: the search may set it like a
+            // primary input, and nothing implies it, because the cell is a source
+            // to the implication engine.
+            if (current == wanted) {
+                return Backtrace{BacktraceStatus::Satisfied, db::kInvalidId, Logic5::X};
+            }
+            if (actual != Logic5::X) {
+                return Backtrace{BacktraceStatus::Conflict, db::kInvalidId, Logic5::X};
+            }
+            return Backtrace{BacktraceStatus::Assignment, net, desired};
+        }
         const std::uint32_t driver = netlist_.driver[net];
         if (driver == db::kPrimaryInput) {
             if (current == wanted) {
@@ -805,6 +832,8 @@ class PodemSearch {
     const db::FlatNetlist& netlist_;
     const sim::Fault& fault_;
     std::vector<db::NetId> observables_;
+    // One flag per net: 1 when the net is a seeded scan-cell Q the search may set.
+    std::vector<std::uint8_t> ppi_;
     std::vector<db::CaseAssignment> constraints_;
     const PodemBudget budget_;
     ImplicationEngine engine_;
@@ -834,8 +863,9 @@ std::string_view podem_status_name(const PodemStatus status) {
 
 PodemResult run_podem(const db::FlatNetlist& netlist, const sim::Fault& fault,
                       const std::span<const db::NetId> observables, const PodemBudget budget,
-                      const std::span<const db::CaseAssignment> constraints) {
-    PodemSearch search(netlist, fault, observables, budget, constraints);
+                      const std::span<const db::CaseAssignment> constraints,
+                      const std::span<const db::NetId> ppi_nets) {
+    PodemSearch search(netlist, fault, observables, budget, constraints, ppi_nets);
     return search.run();
 }
 

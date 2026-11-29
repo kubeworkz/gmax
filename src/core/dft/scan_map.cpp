@@ -1,11 +1,19 @@
 #include "core/dft/scan_map.h"
 
 #include <string>
+#include <string_view>
 #include <utility>
+
+#include "core/db/crc32.h"
 
 namespace gmax::scan {
 
 namespace {
+
+void append(std::string& out, const std::string_view field) {
+    out.append(field);
+    out.push_back('\t');
+}
 
 // Names the chain in a diagnostic without claiming an identity it does not have.
 std::string chain_label(const ScanChain& chain, const std::size_t index) {
@@ -88,6 +96,31 @@ db::Status build_scan_view(const ChainMap& map, const db::FlatNetlist& flat, Sca
 
     out = std::move(view);
     return {};
+}
+
+std::string canonical_chain_map_payload(const ChainMap& map) {
+    std::string out = "gmax-scan-map-1\n";
+    append(out, map.scan_enable);
+    out.push_back('\n');
+    append(out, std::to_string(map.chains.size()));
+    out.push_back('\n');
+    for (const ScanChain& chain : map.chains) {
+        append(out, chain.name);
+        append(out, chain.scan_in);
+        append(out, chain.scan_out);
+        append(out, std::to_string(chain.cells.size()));
+        out.push_back('\n');
+        for (const db::GateId cell : chain.cells) {
+            out.append(std::to_string(cell));
+            out.push_back(',');
+        }
+        out.push_back('\n');
+    }
+    return out;
+}
+
+std::uint32_t chain_map_hash(const ChainMap& map) {
+    return db::crc32(canonical_chain_map_payload(map));
 }
 
 }  // namespace gmax::scan
