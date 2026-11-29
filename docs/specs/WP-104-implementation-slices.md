@@ -181,10 +181,30 @@ derived), passes the view to both the frame model and the refusal check,
 validates the map before the refusal block, and records the map hash in the
 manifest. Order, exit code, header and stream are unchanged.
 
-**Risk.** The temporary `--scan-map` surface is the one thing a reviewer should
-push back on. The alternative is to land the predicate with unit tests only and
-wait for WP-102's map, which leaves the design note's most important case
-untestable through the CLI.
+**Decision.** The provisional `--scan-map` input is in slice 4. The alternative —
+land the predicate with unit tests only and let it wait for WP-102's real map —
+is rejected: the design note's central claim is that condition 2 is a membership
+test, and the single case that separates it from today's counts, a scan-labelled
+cell that is in no chain, cannot be expressed through the CLI without a map
+input. Unit coverage alone would leave the observable change (the numerator
+dropping from 8 to 6) untested at process level, and WP-102 is not on this
+package's critical path, so waiting would leave the predicate unexercised
+against a real design for an unbounded time.
+
+Two properties keep the surface provisional rather than a format. The reader is
+a thin adapter — validate the document, build `scan::ChainMap`, hand it to
+`scan::ScanView` — so when WP-102 lands its own map the adapter is replaced, not
+extended; and every run records whether its map came from a file (`derived:
+false`) or from the fallback (`derived: true`), so no output is ambiguous about
+which one produced it. `--profile` is the precedent: also a provisional intake
+surface, also validated against the design with exit 2 on an unknown or
+duplicate entry, and it has not hardened into an interface anyone depends on.
+
+**Residual risk.** A user could script against the JSON before WP-102 lands. The
+mitigation is that the document stays small and descriptive (chains, their cells
+in bit order, nothing about assignment), nothing is written back to a `.dfdb`,
+and the format is documented only in this plan, so replacing it in WP-102 breaks
+scripts visibly at parse time rather than silently changing a result.
 
 ## 6. Sequence at a glance
 
@@ -208,6 +228,9 @@ not a commitment.
 - **Chain assignment.** No slice decides how cells are distributed across
   chains; the `--scan-map` file and the derived map both describe a map,
   neither makes one.
+- **The `--scan-map` file format.** It is a test surface, not an interface.
+  WP-102's map supersedes it, and no component other than the slice 4 reader
+  may depend on it.
 - **Compaction.** WP-105 merges on the load frame this plan produces; it is not
   part of WP-104 even though slice 2 makes it expressible.
 - **Compression, X-source inventory, transition.** WP-202/WP-203, WP-209 and
