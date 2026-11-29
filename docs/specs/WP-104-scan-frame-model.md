@@ -380,3 +380,5 @@ sequence), WP-209's mask accounting, and WP-301's two-frame transition model.
   refusals)
 - `docs/specs/TBD-03-scan-spec-draft.md` (the scan style and chain inputs this
   model consumes)
+- `docs/specs/WP-104-implementation-slices.md` (the ordered slices that build
+  this model, with their tests and handler changes)
