@@ -88,12 +88,12 @@ run("${WORK_DIR}/sequential.json" "${WORK_DIR}/plain-report")
 if(NOT "${RUN_RESULT}" STREQUAL "0")
     message(FATAL_ERROR "unmasked run returned ${RUN_RESULT}: ${RUN_ERR}${RUN_OUT}")
 endif()
-check_contains("${RUN_OUT}" "detected: 2" "unmasked detected")
-check_contains("${RUN_OUT}" "untestable: 2" "unmasked untestable")
+check_contains("${RUN_OUT}" "detected: 3" "unmasked detected")
+check_contains("${RUN_OUT}" "untestable: 1" "unmasked untestable")
 check_contains("${RUN_OUT}" "masked: 0" "unmasked masked")
 file(READ "${WORK_DIR}/plain-report/coverage.json" plain_coverage)
 check_contains("${plain_coverage}"
-    "\"counts\":{\"raw\":4,\"collapsed\":4,\"detected\":2,\"untestable\":2,\"aborted\":0,\"raw_detected\":2,\"raw_untestable\":2,\"raw_aborted\":0,\"masked\":0,\"raw_masked\":0}"
+    "\"counts\":{\"raw\":4,\"collapsed\":4,\"detected\":3,\"untestable\":1,\"aborted\":0,\"raw_detected\":3,\"raw_untestable\":1,\"raw_aborted\":0,\"masked\":0,\"raw_masked\":0}"
     "unmasked counts")
 file(READ "${WORK_DIR}/plain-report/manifest.json" plain_manifest)
 check_contains("${plain_manifest}" "\"capture\":{\"status\":\"enforced\"" "unmasked capture")
@@ -109,14 +109,14 @@ if(NOT "${RUN_RESULT}" STREQUAL "0")
 endif()
 check_contains("${RUN_OUT}" "detected: 1" "masked detected")
 check_contains("${RUN_OUT}" "untestable: 3" "masked untestable counts the masked fault")
-check_contains("${RUN_OUT}" "masked: 1" "masked count")
+check_contains("${RUN_OUT}" "masked: 2" "masked count")
 if(NOT RUN_OUT MATCHES "fault [0-9]+ 0: masked")
     message(FATAL_ERROR "no masked fault line: ${RUN_OUT}")
 endif()
 
 file(READ "${WORK_DIR}/masked-report/coverage.json" masked_coverage)
 check_contains("${masked_coverage}"
-    "\"counts\":{\"raw\":4,\"collapsed\":4,\"detected\":1,\"untestable\":3,\"aborted\":0,\"raw_detected\":1,\"raw_untestable\":3,\"raw_aborted\":0,\"masked\":1,\"raw_masked\":1}"
+    "\"counts\":{\"raw\":4,\"collapsed\":4,\"detected\":1,\"untestable\":3,\"aborted\":0,\"raw_detected\":1,\"raw_untestable\":3,\"raw_aborted\":0,\"masked\":2,\"raw_masked\":2}"
     "masked counts keep the denominators and move two faults")
 check_contains("${masked_coverage}" "\"testable\":{\"detected\":1,\"denominator\":1,"
     "the masked fault is not in the testable denominator")
@@ -130,12 +130,12 @@ check_contains("${masked_coverage}" "\"name\":\"n_b\",\"stuck\":0,\"status\":\"d
     "the other domain's fault is still detected")
 check_contains("${masked_coverage}" "\"name\":\"n_dead\",\"stuck\":0,\"status\":\"untestable\""
     "the genuinely untestable fault keeps its own status")
-check_contains("${masked_coverage}" "\"name\":\"q_a0\",\"stuck\":0,\"status\":\"untestable\""
-    "a fault the mask cannot explain stays untestable")
+check_contains("${masked_coverage}" "\"name\":\"q_a0\",\"stuck\":0,\"status\":\"masked\""
+    "the primary output the masked state reaches is masked")
 string(REGEX MATCHALL "\"status\":\"masked\"" masked_entries "${masked_coverage}")
 list(LENGTH masked_entries masked_entry_count)
-if(NOT masked_entry_count EQUAL 1)
-    message(FATAL_ERROR "expected one masked fault, found ${masked_entry_count}")
+if(NOT masked_entry_count EQUAL 2)
+    message(FATAL_ERROR "expected two masked faults, found ${masked_entry_count}")
 endif()
 
 # 3. The mask is part of the procedure the run applied, and the run is deterministic.

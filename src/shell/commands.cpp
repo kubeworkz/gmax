@@ -32,6 +32,8 @@
 #include "core/dft/capture_mask.h"
 #include "core/dft/capture_profile.h"
 #include "core/dft/capture_refusal.h"
+#include "core/dft/scan_frame.h"
+#include "core/dft/scan_map.h"
 #include "core/frontend/diagnostics.h"
 #include "core/frontend/sdc.h"
 #include "core/frontend/sdc_constraints.h"
@@ -420,11 +422,12 @@ FaultGrade grade_fault(const db::FlatNetlist& netlist, const sim::Fault& fault,
                        const std::span<const db::NetId> observables,
                        const atpg::PodemBudget& budget,
                        const std::span<const db::CaseAssignment> constraints,
+                       const std::span<const db::NetId> ppi_nets,
                        const PatternContext* pattern_context, const std::uint32_t fault_id,
                        std::string fault_name) {
     const auto fault_start = std::chrono::steady_clock::now();
     const atpg::PodemResult result =
-        atpg::run_podem(netlist, fault, observables, budget, constraints);
+        atpg::run_podem(netlist, fault, observables, budget, constraints, ppi_nets);
     FaultGrade grade;
     grade.status = result.status;
     grade.decisions = result.decisions;
@@ -453,8 +456,9 @@ FaultGrade grade_fault(const db::FlatNetlist& netlist, const sim::Fault& fault,
             }
         }
         if (sat_time_available) {
-            const atpg::SatFaultResult proof = atpg::check_fault(
-                netlist, fault, observables, 1000000, remaining_time_ms, nullptr, constraints);
+            const atpg::SatFaultResult proof =
+                atpg::check_fault(netlist, fault, observables, 1000000, remaining_time_ms, nullptr,
+                                  constraints, ppi_nets);
             if (proof.status == atpg::SatFaultStatus::Detected) {
                 grade.status = atpg::PodemStatus::Detected;
                 grade.sat_fallback = true;
@@ -617,15 +621,110 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
             << "' clocks no state-holding gate and was left out of the capture procedure\n";
     }
 
-    // ADR-013 section 2: a masked domain's intermediate value is X, so the run may
-    // not observe anything that depends on it. An empty mask leaves the observation
-    // points exactly as the design declares them, and a mask that reaches no
-    // observation changes nothing, so neither re-grades a fault.
+    // WP-104 sections 3 and 4: the observation set and the PPI seeding come from
+    // the frame model, not from the primary-output list. The chain map is the
+    // fallback map until WP-102 lands, so a pre-stitch design grades with its scan
+    // cells as pseudo-primary inputs and their D inputs as observables. A map the
+    // netlist cannot satisfy stops the run before grading, like every other input
+    // the run cannot apply.
+    const scan::ChainMap chain_map = scan::derive_chain_map(database.flat());
+    scan::ScanView scan_view;
+    const db::Status view_status = scan::build_scan_view(chain_map, database.flat(), scan_view);
+    if (!view_status.ok()) {
+        err << "gmax: cannot build the scan view: " << view_status.message() << '\n';
+        return ExitCode::Design;
+    }
+    // A procedure names clocks; a cell carries only its clock net. Resolving the two
+    // here, once, is what keeps the frame builder name-free.
+    std::vector<scan::FrameClock> frame_clocks;
+    for (const scan::ScanCellView& cell : scan_view.cells) {
+        const std::string name = net_name(database, cell.clock_net);
+        bool pulses = false;
+        for (const gmax::dft::CaptureCycle& cycle : capture_procedure.cycles) {
+            for (const gmax::dft::CaptureGroup& group : cycle.groups) {
+                for (const std::string& clock : group.timing.clocks) {
+                    pulses = pulses || clock == name;
+                }
+            }
+        }
+        bool known = false;
+        for (const scan::FrameClock& clock : frame_clocks) {
+            known = known || clock.net == cell.clock_net;
+        }
+        if (pulses && !known) {
+            frame_clocks.push_back(scan::FrameClock{name, cell.clock_net});
+        }
+    }
+    const std::vector<scan::ScanFrame> frames =
+        scan::build_frames(capture_procedure, scan_view, frame_clocks);
+    const scan::FrameObservables frame_observations = scan::frame_observables(frames, observables);
+
+    // A masked capture entry is X: it stays in the frame model's list so the
+    // pattern record can name it with its cycle, but it is not a detection point,
+    // and the domain's PPIs are not seeded either, so nothing behind that state is
+    // graded as if it were readable. Collapse and grading both read
+    // `graded_observables`, so they cannot disagree about it.
+    std::vector<db::NetId> capture_observables;
+    std::vector<std::uint32_t> observation_mask_cycles;
+    for (const scan::FrameObservation& observation : frame_observations.capture) {
+        capture_observables.push_back(observation.net);
+        observation_mask_cycles.push_back(observation.mask_cycle);
+    }
+    // The mask's reachability rule keeps its place on top of the frame list: an
+    // observation the masked state reaches is X in the capturing frame, exactly as
+    // it always was, and the frame model adds the PPI side of the same decision.
+    // The last capture frame is the one the run grades, so its PPIs are the ones the
+    // load frame or the previous cycle seeds. `ppi_nets` excludes the unknown ones,
+    // `all_ppi_nets` is the mask-lifted list the masked re-grade uses.
+    std::vector<db::NetId> ppi_nets;
+    std::vector<db::NetId> all_ppi_nets;
+    for (const scan::ScanFrame& frame : frames) {
+        if (frame.phase != scan::FramePhase::Capture) {
+            continue;
+        }
+        ppi_nets.clear();
+        all_ppi_nets.clear();
+        for (const scan::FramePpi& ppi : frame.ppis) {
+            all_ppi_nets.push_back(ppi.q_net);
+            if (ppi.seed != scan::PpiSeed::Unknown) {
+                ppi_nets.push_back(ppi.q_net);
+            }
+        }
+    }
+    // ADR-013 section 2: the domains a non-final cycle declares masked, in the order
+    // the patterns report them. A masked domain is what the mask does now: it is X in
+    // the next frame's PPIs and in the unload compare, and it no longer forces every
+    // observation its state reaches.
+    std::vector<std::string> masked_domains;
+    for (std::size_t c = 0; c + 1 < capture_procedure.cycles.size(); ++c) {
+        const gmax::dft::CaptureCycle& cycle = capture_procedure.cycles[c];
+        for (const gmax::dft::CaptureGroup& group : cycle.groups) {
+            for (const std::string& clock : group.timing.clocks) {
+                if (gmax::dft::capture_intermediate_state(cycle, clock) ==
+                    gmax::dft::CaptureIntermediateState::Masked) {
+                    masked_domains.push_back(clock);
+                }
+            }
+        }
+    }
+    std::sort(masked_domains.begin(), masked_domains.end());
+    masked_domains.erase(std::unique(masked_domains.begin(), masked_domains.end()),
+                         masked_domains.end());
     const gmax::dft::CaptureMask capture_mask =
         gmax::dft::apply_capture_mask(capture_procedure, database.constraints(), database.flat(),
-                                      database.strings(), observables);
+                                      database.strings(), capture_observables);
     const std::vector<db::NetId>& graded_observables = capture_mask.observables;
-    const bool mask_applied = graded_observables.size() != observables.size();
+    // The pattern records the cycle a value became X in, so the reachability mask's
+    // cycles join the ones the frame model records on a masked PPO.
+    for (const gmax::dft::CaptureMaskedObservation& masked : capture_mask.masked) {
+        for (std::size_t index = 0; index < capture_observables.size(); ++index) {
+            if (capture_observables[index] == masked.net) {
+                observation_mask_cycles[index] = masked.cycle;
+            }
+        }
+    }
+    const bool mask_applied = graded_observables.size() != capture_observables.size() ||
+                              ppi_nets.size() != all_ppi_nets.size();
 
     // ADR-010/ADR-013: a masked run records one pattern per detected fault, so the
     // mask is on the pattern IR's cycle and observation instead of being known only
@@ -645,23 +744,16 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
                             : static_cast<std::uint32_t>(capture_procedure.cycles.size() - 1);
         context.group = 0;
         context.capture_hash = report::hex32(gmax::dft::capture_hash(capture_procedure));
-        context.masked_domains = capture_mask.domains;
+        context.masked_domains = masked_domains;
         context.input_names.reserve(context.inputs.size());
         for (const db::NetId net : context.inputs) {
             context.input_names.push_back(net_name(database, net));
         }
-        context.observations = observables;
+        context.observations = capture_observables;
         context.observation_names.reserve(context.observations.size());
-        context.mask_cycles.assign(context.observations.size(), pattern::kNoMaskCycle);
+        context.mask_cycles = observation_mask_cycles;
         for (const db::NetId net : context.observations) {
             context.observation_names.push_back(net_name(database, net));
-        }
-        for (const gmax::dft::CaptureMaskedObservation& masked : capture_mask.masked) {
-            for (std::size_t index = 0; index < context.observations.size(); ++index) {
-                if (context.observations[index] == masked.net) {
-                    context.mask_cycles[index] = masked.cycle;
-                }
-            }
         }
         pattern_context = std::move(context);
     }
@@ -687,7 +779,7 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         for (std::size_t index = begin; index < end; ++index) {
             try {
                 grades[index] = grade_fault(database.flat(), faults.collapsed[index],
-                                            graded_observables, budget, case_assignments,
+                                            graded_observables, budget, case_assignments, ppi_nets,
                                             pattern_context ? &*pattern_context : nullptr,
                                             static_cast<std::uint32_t>(index),
                                             net_name(database, faults.collapsed[index].net));
@@ -748,10 +840,11 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         // detected with those observations restored: that re-grade is the proof the
         // mask, not redundancy, removed it. A masked fault counts inside `untestable`
         // and never as aborted, so the coverage denominators do not move.
-        const bool is_masked = mask_applied && grade.status != atpg::PodemStatus::Detected &&
-                               grade_fault(database.flat(), fault, observables, budget,
-                                           case_assignments, nullptr, 0, std::string())
-                                       .status == atpg::PodemStatus::Detected;
+        const bool is_masked =
+            mask_applied && grade.status != atpg::PodemStatus::Detected &&
+            grade_fault(database.flat(), fault, capture_observables, budget, case_assignments,
+                        all_ppi_nets, nullptr, 0, std::string())
+                    .status == atpg::PodemStatus::Detected;
         if (is_masked) {
             ++masked;
             ++untestable;
@@ -966,6 +1059,8 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         manifest.constraints_hash = constraints_hash_value;
         manifest.profile_path = profile.path;
         manifest.profile_hash = profile.hash;
+        manifest.chain_map_hash = scan::chain_map_hash(chain_map);
+        manifest.chain_map_derived = chain_map.derived;
         manifest.capture = capture_report;
         manifest.false_paths = false_path_warnings;
         manifest.gates = database.flat().gate_count();

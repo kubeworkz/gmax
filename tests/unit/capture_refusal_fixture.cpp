@@ -82,7 +82,9 @@ int main(int argc, char** argv) {
     }
     const std::string mode = argv[1];
     if (mode != "no-clock" && mode != "boundary" && mode != "partial-scan" && mode != "full-scan" &&
-        mode != "masking" && mode != "masked-combinational" && mode != "masked-crossing") {
+        mode != "masking" && mode != "masked-combinational" && mode != "masked-crossing" &&
+        mode != "frame-observation" && mode != "frame-seed" && mode != "frame-unseeded" &&
+        mode != "frame-mask") {
         std::cerr << "unknown mode '" << mode << "'" << std::endl;
         return 1;
     }
@@ -100,7 +102,39 @@ int main(int argc, char** argv) {
     const bool scan_design = mode == "partial-scan" || mode == "full-scan" || mode == "masking";
     const bool comb_mask = mode == "masked-combinational";
     const bool crossing_mask = mode == "masked-crossing";
-    if (comb_mask) {
+    // WP-104 slice 3: three frame-model designs. `frame-observation` puts a fault
+    // where only a scan cell's D input can see it; `frame-seed` and `frame-unseeded`
+    // are the same logic sampled by a scan cell and by a plain flop, so the only
+    // difference is whether the load frame can seed the net; `frame-mask` adds a
+    // second domain so a sequential procedure can mask the first one.
+    const bool frame_observation = mode == "frame-observation";
+    const bool frame_seed =
+        mode == "frame-seed" || mode == "frame-unseeded" || mode == "frame-mask";
+    if (frame_observation) {
+        top.inputs = {"a", "b", "clk_a"};
+        top.outputs = {"q"};
+        top.gates = {
+            gate(db::GateType::And2, "g_d", {"a", "b"}, "n_d"),
+            gate(db::GateType::ScanCell, "ff_q", {"n_d", "clk_a"}, "n_q"),
+            gate(db::GateType::Buf, "g_q", {"n_q"}, "q"),
+        };
+    } else if (frame_seed) {
+        // Only the unseeded control samples with a plain flop; the mask design
+        // needs the sampled cell scanned or the intermediate-state condition would
+        // refuse the sequential procedure before the mask is applied.
+        const db::GateType sampled =
+            mode == "frame-unseeded" ? db::GateType::Dff : db::GateType::ScanCell;
+        top.inputs = {"a", "b", "clk_a", "clk_b"};
+        top.outputs = {"q_t"};
+        top.gates = {
+            gate(sampled, "ff_s", {"a", "clk_a"}, "n_s"),
+            gate(db::GateType::And2, "g_t", {"n_s", "b"}, "n_t"),
+            gate(db::GateType::Buf, "g_qt", {"n_t"}, "q_t"),
+        };
+        if (mode == "frame-mask") {
+            top.gates.push_back(gate(db::GateType::ScanCell, "ff_b", {"a", "clk_b"}, "n_b"));
+        }
+    } else if (comb_mask) {
         // A masked clk_a element beside a detection that reads only the primary
         // inputs: the surviving pattern replays from the drive plane, which is the
         // property the sequential `masking` design cannot offer.
@@ -182,7 +216,15 @@ int main(int argc, char** argv) {
     }
 
     std::vector<db::NetId> nets;
-    if (comb_mask) {
+    if (frame_observation) {
+        // `n_d` is reachable only at the scan cell's D input, `n_q` the cell's own
+        // output, so the two outcomes are distinguishable.
+        nets = {net_named(database, "n_d"), net_named(database, "n_q")};
+    } else if (frame_seed) {
+        // `n_t` needs the sampled value to be 1, which only a seeded PPI can
+        // justify; a plain flop there cannot be set and leaves it untestable.
+        nets = {net_named(database, "n_t")};
+    } else if (comb_mask) {
         // `n_a0` is masked away, `n_c` is fed only by the primary inputs, `n_dead`
         // an element nothing reads, and `q_a0` a primary output whose own fault no
         // run can detect, so every outcome is distinguishable.

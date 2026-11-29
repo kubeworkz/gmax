@@ -158,6 +158,12 @@ struct RunManifest {
     // run had no profile, which the reader writes as a null input.
     std::string profile_path;
     std::uint32_t profile_hash = 0;
+    // WP-104: once the observation set depends on the chain map, the map is an
+    // input of the run. `derived` distinguishes the fallback map from a stitched
+    // one, so two runs whose hash matches but whose provenance differs cannot be
+    // compared as if they observed the same points.
+    std::uint32_t chain_map_hash = 0;
+    bool chain_map_derived = false;
     // The same object as the coverage report's, plus the procedure body.
     CaptureReport capture;
     // The same DFT019 findings the coverage report carries.

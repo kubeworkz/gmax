@@ -313,6 +313,13 @@ std::string manifest_json(const RunManifest& manifest) {
         out << "{\"path\":" << json_string(manifest.profile_path) << ",\"hash\":\""
             << hex32(manifest.profile_hash) << "\",\"algorithm\":\"crc32\"}";
     }
+    // WP-104: the chain map decides which D inputs are observable, so it is an
+    // input with the same hash shape as the others. `derived` is provenance and is
+    // written beside the hash rather than into it, as the capture procedure's own
+    // flag is.
+    out << ",\"scan_map\":{\"hash\":\"" << hex32(manifest.chain_map_hash)
+        << "\",\"algorithm\":\"crc32\",\"derived\":"
+        << (manifest.chain_map_derived ? "true" : "false") << '}';
     out << ",\"libraries\":[]";
     out << ",\"netlist\":{\"path\":" << json_string(manifest.design_path) << ",\"hash\":\""
         << hex32(manifest.netlist_hash) << "\",\"algorithm\":\"crc32\"}";
