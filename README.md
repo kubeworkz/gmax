@@ -126,7 +126,7 @@ The bootstrap scripts are developer caches, not frozen dependencies; see [`third
   {"clocks": ["clk_b"], "edge": 20}]}]}}
 ```
 
-`kind` is `simultaneous`, `grouped` or `sequential`, and the order of `cycles` and of each cycle's `groups` is the procedure. A group may carry `edge`; a cycle places every group or none, and with none the groups are one slowest period apart. A non-final cycle may carry `intermediate` (`"masked"`, or one state per captured clock), which is recorded in the procedure identity and not yet enforced, because whether a domain is fully scanned needs the scan model (WP-104). Unknown keys are ignored, a clock the SDC does not declare is refused, and a procedure section 4 refuses exits `2` and writes nothing. It returns `4` (`ATPG incomplete`) if any fault aborts. Run `gmax help <command>` for the exact arguments.
+`kind` is `simultaneous`, `grouped` or `sequential`, and the order of `cycles` and of each cycle's `groups` is the procedure. A group may carry `edge`; a cycle places every group or none, and with none the groups are one slowest period apart. A non-final cycle may carry `intermediate` (`"masked"`, or one state per captured clock), which the run records in the procedure identity and enforces while grading: a non-final cycle may hold a domain only when every flop that captures it is a scan cell or the cycle declares it masked, and otherwise the run refuses with `intermediate-state` and exits `2`. The scan-cell test reads the per-clock counts the database records today, and the scan-frame model (WP-104) refines it. Unknown keys are ignored, a clock the SDC does not declare is refused, and a procedure section 4 refuses exits `2` and writes nothing. It returns `4` (`ATPG incomplete`) if any fault aborts. Run `gmax help <command>` for the exact arguments.
 
 ## Constraints
 
@@ -177,15 +177,15 @@ While attaching, every constraint target is examined against the flattened desig
 
 ## Reports
 
-`run_atpg` with a report directory writes `coverage.json` (`gmax-coverage-2`) and `manifest.json` (`gmax-run-manifest-2`). Both carry a `constraints` block beside the hashes:
+`run_atpg` with a report directory writes `coverage.json` (`gmax-coverage-4`) and `manifest.json` (`gmax-run-manifest-4`). Both carry a `constraints` block beside the hashes:
 
 ```json
-"constraints":{"status":"complete","hash":"1a2b3c4d","algorithm":"crc32","enforced":["case_analysis"],"capture":"not-enforced"}
+"constraints":{"status":"complete","hash":"1a2b3c4d","algorithm":"crc32","enforced":["case_analysis","clock_groups"],"false_paths":[],"capture":{"status":"enforced","procedure":"grouped","derived":true,"hash":"9f2c1ab0"}}
 ```
 
 - `status` and `hash` report the set the run actually loaded, so a run can be reproduced from its report. An `absent` set reports `"hash":null` rather than a hash of nothing.
-- `enforced` lists the construct kinds the run applied. `case_analysis` appears when a complete set was resolved and handed to the engines; an absent set, an incomplete one, or one with no case values still reports `[]`, and that empty list is what tells a reader the attached set did not influence the result. The other construct kinds are parsed, persisted and reported but not consumed yet, so they never appear here.
-- `capture` stays `not-enforced` until the scan and multi-clock capture engines land.
+- `enforced` lists the construct kinds the run applied. `case_analysis` appears when a complete set was resolved and handed to the engines; an absent set, an incomplete one, or one with no case values still reports `[]`, and that empty list is what tells a reader the attached set did not influence the result. `clock_groups` and `false_paths` appear when the run applied the capture procedure; the remaining construct kinds are parsed, persisted and reported but not consumed yet, so they never appear here.
+- `capture` is an object, not a status string: `status` is `absent` when no procedure ran (`procedure`, `derived` and `hash` are null) and `enforced` when one did, with `procedure` (`simultaneous`, `grouped` or `sequential`), `derived` (declared by the profile, or derived by the engine) and `hash` (CRC32 of the canonical procedure). The manifest adds `cycles`, and a masked run names its profile and pattern report there. A refused run writes no report at all.
 
 The manifest repeats the same status and hash under `constraints`. Its `path` field is currently empty because the source SDC file is not stored in the database; the ADR makes provenance optional and it is never part of the hash.
 
