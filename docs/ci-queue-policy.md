@@ -108,15 +108,24 @@ at a runner, they are three entries in the same queue, and the check the PR
 actually needs is the newest one — which then waits behind its own dead
 siblings.
 
-**The queue is served oldest-first.** Observed on 2026-11-30: the run
-created at 23:59:31Z was admitted at 03:00:41Z, ahead of every newer run,
-and once it finished the oldest run still waiting — created 01:50:41Z —
-began admitting jobs at 03:35:16Z while runs created at 02:15, 02:26 and
-02:41 stayed wholly queued. Its `asan+ubsan` job waited 104 minutes and its
-`macos-latest Debug` waited 112. That ordering is why a push during a stall
-is the worst move available: the run it opens joins the back of the queue,
-and the tip's own run is pushed further from a runner with every entry
-added ahead of it.
+**The queue is served oldest-first.** The full history available here — 160
+runs of this workflow from 2026-11-23 to 2026-11-30, 1,543 admitted jobs —
+puts every run's first admission in creation order: over all 11,935 pairs of
+runs, no later-created run started before an earlier-created one, and no
+later-created run finished while an older run still had jobs waiting to
+start. The stalls illustrate that order rather than contradict it. The run
+created at 23:59:31Z was admitted at 03:00:41Z, ahead of every newer run;
+once it finished, the run created at 01:50:41Z began at 03:35:16Z while the
+runs created at 02:15, 02:26 and 02:41 stayed wholly queued, and its
+`asan+ubsan` job waited 104 minutes against `macos-latest Debug`'s 112.
+
+Admission is ordered by run, not by job. With a peak of 19 jobs running at
+once, a run's jobs start and finish out of sequence within its turn, and its
+remaining jobs can start after the next run has already begun: 19 of the 154
+hand-overs between runs overlapped. What never happened is one run jumping
+the line. That is why a push during a stall is the worst move available —
+the run it opens joins the back of the queue, and the tip's own run is
+pushed further from a runner with every entry added ahead of it.
 
 The exception is a change the run would grade incorrectly: a broken build, a
 check failing for a reason the review found. Push it, and record the run it
