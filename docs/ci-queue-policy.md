@@ -191,8 +191,9 @@ thresholds that turn it into one:
 
 At any of the three, open an issue titled `ci: platform queue stalls`, list
 every recorded run URL with its wait, and settle the structural question there
-rather than in a PR thread. The options, in the order this policy prefers
-them:
+rather than in a PR thread. What a PR does while that issue is open and the
+queue has still not moved is section 7. The options, in the order this policy
+prefers them:
 
 1. **Wait, documented.** The default while the thresholds are unmet, because
    every measured stall cleared and no change to the repository was needed to
@@ -212,7 +213,62 @@ What is not a fix, and must not be used to answer a stall: cancel-and-rerun
 matrix shortened to dodge the queue trades a ten-platform answer for a faster
 one, and this repository does not make that trade.
 
-## 7. What this policy does not cover
+## 7. When the escalation changes nothing
+
+Section 6 escalates, and escalating does not move a queue. A PR can therefore
+reach a state this policy has so far been silent about: the issue is open, every
+rule in section 3 has been followed, and the PR is still blocked because branch
+protection wants ten hosted contexts that no runner has produced. The policy
+calls that state **parked**, and it is a legitimate place for a PR to be — the
+failure it prevents is a maintainer deciding, at hour three, that the rules were
+for a quieter week.
+
+A PR is parked when all three hold: its section 4 comment lists the stalled
+runs, the escalation issue names the PR, and nothing has been pushed since the
+last stalled run was recorded. Parking is recorded, not felt.
+
+**A parked PR may:**
+
+- stay open, untouched, with its review already done — a reviewer reads a diff,
+  not a check mark, and section 5's local evidence is there for exactly this;
+- post local results as review evidence, and say which checks produced them;
+- collect the work that follows it locally, ready to push when the queue moves,
+  without opening a run for it (section 3);
+- ask a maintainer to change the protection itself — the only route that merges
+  without the run, and a decision made once, in writing, on the issue, with the
+  new required-context set named. Eight of ten contexts, one OS pair instead of
+  three, or a merge queue are all defensible; a per-PR waiver is not, and
+  neither is silencing a context to make one PR pass;
+- be closed, if the work is no longer wanted. Closing is a decision about the
+  change, never a way to clear the queue: it cancels nothing and the run keeps
+  its place.
+
+**A parked PR may not:**
+
+- merge on local evidence. The ten contexts are the gate, and "the run is
+  stuck" is not a failing they can be waived past;
+- use an admin bypass, where one exists. This repository sets `enforce_admins`,
+  so the bypass would fail anyway, and a policy that permits it in principle is
+  a policy that gets used in practice;
+- cancel, rerun, retrigger by push, or close and reopen to shake the queue
+  (section 3). Every one of those adds an entry to the same backlog;
+- edit the workflow to drop a matrix leg, mark a job optional, or take a context
+  out of the required set for this PR alone. The matrix is the answer this
+  repository gives, and shortening it under pressure is the one change nobody
+  reviews;
+- sit parked indefinitely without a decision. If a PR is still parked when the
+  escalation issue is a week old, the maintainer picks one of the two ends: land
+  the settings change and merge, or withdraw the PR and put its work on the
+  branch that owns it. Waiting is a state, not a plan.
+
+Two limits worth stating plainly. A parked docs PR costs a wait; a parked code
+PR costs a wait plus the review that has to be redone on the rebase, which is
+why section 3's no-push rule binds hardest on the PRs that matter. And parking
+does not scale: three parked PRs is three episodes the issue has to carry, and
+six is a repository that has stopped merging, at which point the protection
+setting — not the queue — is the thing that is wrong.
+
+## 8. What this policy does not cover
 
 Hosted-runner billing, organisation runner groups and concurrency limits are
 maintainer-side settings, not repository configuration, and a stall that turns
