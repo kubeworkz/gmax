@@ -79,7 +79,7 @@ The 03:22–03:48 UTC Actions incident on 2026-11-29 sits outside every stall in
 the sample. The stalls are therefore not the recorded incident wearing a
 different hat, and a quiet status page does not make a stall a repository bug.
 
-## 3. Do not cancel, and do not rerun
+## 3. Do not cancel, do not rerun, and do not push
 
 **A stalled run is left alone until it starts.** Cancelling it and rerunning,
 pushing an empty commit, or amending the tip to "retrigger" all do the same
@@ -93,31 +93,70 @@ that does not cancel costs a run without returning any capacity, and it leaves
 the PR's check history with an abandoned attempt that a reviewer has to read
 past.
 
-The rule, in one line: **if the run is stalled, wait; if it is not stalled, do
-not touch it.** Every stalled run in the sample started within 201 minutes,
-and most within 80. Nothing is gained by acting on the queue and something is
-lost — a run, a check history, and the record in section 4.
+**Do not push while it is stalled either.** A push does not queue behind the
+waiting run; it opens a second run beside it, and the first one stays in the
+backlog, because nothing cancels it and this section has just said not to try.
+Holding the branch until the run starts is the only behaviour that costs
+nothing: the commit is not lost, it is one `git push` away when a runner
+arrives.
 
-The one exception is a run that has been stalled past two hours. That is not a
-reason to cancel it; it is a reason to escalate under section 6, and the run
-stays where it is while the escalation happens.
+The failure is in this repository's own record. Three pushes to one docs branch
+(`663217a`, `1117924`, `77bc919`) left three queued runs at once, and none of
+them had started; two of the three grade heads that no longer exist, so they
+cannot turn the PR green whatever they report. Three runs are not three chances
+at a runner, they are three entries in the same queue, and the check the PR
+actually needs is the newest one — which then waits behind its own dead
+siblings.
+
+The exception is a change the run would grade incorrectly: a broken build, a
+check failing for a reason the review found. Push it, and record the run it
+opens in the same comment (section 4) rather than pretending the branch did not
+move.
+
+The rule, in one line: **if the run is stalled, wait; if it is not stalled, do
+not touch it, and do not push into the wait.** Every stalled run in the sample
+started within 201 minutes, and most within 80. Nothing is gained by acting on
+the queue and something is lost — a run, a check history, and the record in
+section 4.
+
+A run stalled past two hours changes none of this. That is not a reason to
+cancel it or to push past it; it is a reason to escalate under section 6, and
+the run stays where it is while the escalation happens.
 
 ## 4. Record the run when it is classified
 
-At the fifteen-minute mark, post one comment on the PR. Three lines, no more:
+At the fifteen-minute mark, post one comment on the PR. Three lines per run,
+no more:
 
     stalled: <run url>
     created <ISO-8601 timestamp>, classified stalled at <ISO-8601 timestamp>
     jobs started at <ISO-8601 timestamp> (waited <N> min)
 
-The last line is appended when the run starts, in an edit to the same comment.
-A comment starts no run and changes no check, which is why it is the place for
+The last line is written when the run starts, in an edit to the same comment. A
+comment starts no run and changes no check, which is why it is the place for
 this and the PR body is not.
+
+### 4.1 Several runs on one PR
+
+A PR can end up with more than one run waiting, by accident or because
+section 3's exception applied. Handle them in the one comment, not one comment
+each:
+
+- **one block per run, newest first**, each naming the head it grades. Two runs
+  of the same PR are one stall episode; section 6 counts episodes per PR, not
+  runs, or a single bad afternoon would read as three separate incidents;
+- **only the newest can turn the PR green.** A run for a superseded head grades
+  code nobody will merge, so it is recorded and then ignored — not waited on,
+  not cancelled (section 3), and never cited as the check that is outstanding;
+- **edit, do not repost.** The comment is the record of the episode; a second
+  comment splits it into two logs that section 6 then has to add up by hand;
+- **collapse what is settled.** Past three runs, reduce the oldest blocks to one
+  line each — run URL, head, wait, `superseded` — and keep at most three full
+  blocks. The comment stays readable and the count stays intact.
 
 The point is the count. Section 6 escalates on stalls per rolling week, and a
 stall that was never written down is a stall that cannot be counted; the next
-investigation then starts from zero, as this one did. One comment per stalled
-run is the whole bookkeeping cost.
+investigation then starts from zero, as this one did.
 
 ## 5. Keep local evidence while the wait runs
 
@@ -146,7 +185,7 @@ section 4. The recurrence is a different question, and these are the
 thresholds that turn it into one:
 
 - **three stalls in any rolling seven days**, counted from the comments in
-  section 4; or
+  section 4 as one episode per PR (section 4.1), not one per run; or
 - **one stall longer than two hours**; or
 - **stalls on two consecutive PRs**, even if both cleared quickly.
 
