@@ -243,9 +243,8 @@ not felt.
 - act on the queue at all. Section 3 names cancelling, rerunning and
   retriggering by push; closing and reopening is the same act under a different
   label;
-- shorten the matrix for itself — drop a leg, mark a job optional, or take a
-  context out of the required set for this PR alone. A protection change is a
-  decision about every PR, and that is what makes it reviewable.
+- shorten the matrix for itself: a protection change is a decision about every
+  PR, which is what makes it reviewable.
 
 Parked is not a shelf. The escalation issue owns the decision, and until it is
 made the PR stays where it is rather than drifting into a quiet merge or a quiet
