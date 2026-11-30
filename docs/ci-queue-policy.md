@@ -108,6 +108,16 @@ at a runner, they are three entries in the same queue, and the check the PR
 actually needs is the newest one — which then waits behind its own dead
 siblings.
 
+**The queue is served oldest-first.** Observed on 2026-11-30: the run
+created at 23:59:31Z was admitted at 03:00:41Z, ahead of every newer run,
+and once it finished the oldest run still waiting — created 01:50:41Z —
+began admitting jobs at 03:35:16Z while runs created at 02:15, 02:26 and
+02:41 stayed wholly queued. Its `asan+ubsan` job waited 104 minutes and its
+`macos-latest Debug` waited 112. That ordering is why a push during a stall
+is the worst move available: the run it opens joins the back of the queue,
+and the tip's own run is pushed further from a runner with every entry
+added ahead of it.
+
 The exception is a change the run would grade incorrectly: a broken build, a
 check failing for a reason the review found. Push it, and record the run it
 opens in the same comment (section 4) rather than pretending the branch did not
