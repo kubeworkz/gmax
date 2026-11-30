@@ -20,7 +20,8 @@
 A run is **stalled** when all three hold at the fifteen-minute mark:
 
 1. the run's status is `queued`, not `in_progress`;
-2. no job in the run has a `startedAt` — every job is still unassigned; and
+2. every job in the run still has status `queued` and no `completedAt` — none
+   has been picked up; and
 3. no entry on [githubstatus.com](https://www.githubstatus.com) explains an
    Actions slowdown for the window the run has been waiting.
 
@@ -43,13 +44,19 @@ section 6:
 
 Classify once, at the mark, from the run's own record:
 
-    gh run view <run-id> --json status,createdAt,startedAt
+    gh run view <run-id> --json status,createdAt
     gh run view <run-id> --json jobs \
-      --jq '.jobs[] | "\(.name)\t\(.status)\t\(.startedAt // "-")"'
+      --jq '.jobs[] | "\(.name)\t\(.status)\t\(.completedAt)"'
 
-A run that is still `queued` with ten dashes in the third column at fifteen
-minutes is a platform stall. Nothing else needs to be checked to apply this
-policy.
+Read the job `status` and `completedAt`, not `startedAt`: the API stamps
+`startedAt` when a job enters the queue, so a job that no runner has touched
+already carries the run's creation time and the field cannot tell waiting from
+running. A completed job carries a real `completedAt`; a queued one carries the
+zero time, `0001-01-01T00:00:00Z`.
+
+A run still `queued`, with ten `queued` jobs and ten zero `completedAt` values
+at fifteen minutes, is a platform stall. Nothing else needs to be checked to
+apply this policy.
 
 ## 2. The baseline this policy is written against
 
