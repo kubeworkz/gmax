@@ -58,6 +58,35 @@ A run still `queued`, with ten `queued` jobs and ten zero `completedAt` values
 at fifteen minutes, is a platform stall. Nothing else needs to be checked to
 apply this policy.
 
+### 1.1 A wait this test does not describe
+
+The test above is a test on a whole run. On 2026-11-30 a run showed the other
+shape. On `f4aeeff`, nine of the ten jobs started between three and eight
+seconds after creation (16:02:06–16:02:11Z) and finished by 16:05:04, while
+`macos-latest Release` stayed `queued` from 16:02:03 to 19:00:37 — 178
+minutes 34 seconds — and then ran in 69 seconds. The run's status was
+`queued` for every one of those minutes, but condition 2 failed from the
+moment the ninth job was picked up, so this policy calls the wait ordinary
+slowness rather than a stall.
+
+That is the test behaving as written, not failing. The nine siblings are what
+separate a job queue entry from an unadmitted run, and section 1 says so on
+purpose. It is still a wait none of the remedies reach. Section 3 forbids
+acting on it either way, and section 5's local evidence has nothing left to
+add once nine hosted legs are green. Section 6 counts section 1 stalls, so 178
+minutes on one leg trips none of its thresholds. Section 8 is where it lands:
+a job no runner has touched is the pool's capacity for that label, not
+repository configuration, and the answer is the maintainer who owns the
+setting.
+
+Two things follow, and they are what this section is for. Such a wait is
+recorded where it happened — the PR thread, with its wall time and the leg
+that held it — and is never counted as a stall in section 6, because counting
+one missing runner as a stall would escalate on evidence the sample does not
+support. And the test itself is not widened to cover it: a run whose nine legs
+finished says nothing about admission order, and the baseline in section 2 is
+a statement about runs, not jobs.
+
 ## 2. The baseline this policy is written against
 
 The sample is the 154 runs of this repository's workflow up to 2026-11-29.
@@ -78,6 +107,20 @@ counts them over a rolling window rather than looking for a trigger.
 The 03:22–03:48 UTC Actions incident on 2026-11-29 sits outside every stall in
 the sample. The stalls are therefore not the recorded incident wearing a
 different hat, and a quiet status page does not make a stall a repository bug.
+
+The two runs that followed the sample close with both shapes visible. Run
+`46491203921` (main, `d371861`, created 2026-11-30T19:04:30Z) held all ten
+jobs queued for 6 minutes 09 seconds, admitted eight of them in a 16-second
+batch at 19:10:39–19:10:55 and the two `macos-latest` legs about five minutes
+later, and finished at 19:17:04: 12 minutes 34 seconds end to end. That is
+section 1's shape clearing before the fifteen-minute mark, and it is the
+shallow end of the same range the 29 stalls in the sample occupy. Run
+`46457145167` (`f4aeeff`, created 16:02:03Z) is the shape section 1.1
+describes: nine legs green by 16:05:04 and one `macos-latest Release` leg
+queued 178 minutes 34 seconds. Neither run is folded into the 154-run sample
+or its percentages. They are recorded because they are the nearest
+measurements to the state this policy ships in, and because together they show
+one queue under two saturations rather than two problems.
 
 ## 3. Do not cancel, do not rerun, and do not push
 
