@@ -1,0 +1,292 @@
+# CI queue policy
+
+- Status: **ACTIVE — operating policy. No code, no workflow change.**
+- Scope: every pull request in this repository whose Actions run has no job
+  assigned.
+- Owner: repository maintainers.
+- Evidence: the 154-run sample measured on 2026-11-29 (section 2).
+
+> GitHub-hosted runners have left this repository's runs queued for tens of
+> minutes with all ten jobs unassigned and no incident reported. Nothing in the
+> repository causes it: there is no `concurrency:` group, the ten jobs are
+> ordinary `ubuntu-latest`, `macos-latest` and `windows-latest` entries, and the
+> repository has no self-hosted or larger runner. What was measured is a pool
+> admission backlog on GitHub's side, so this policy cannot be "make the run
+> start". It says how to classify the wait, what not to do to it, what to leave
+> behind while it lasts, and when the recurrence stops being bad luck.
+
+## 1. What counts as a platform stall
+
+A run is **stalled** when all three hold at the fifteen-minute mark:
+
+1. the run's status is `queued`, not `in_progress`;
+2. every job in the run still has status `queued` and no `completedAt` — none
+   has been picked up; and
+3. no entry on [githubstatus.com](https://www.githubstatus.com) explains an
+   Actions slowdown for the window the run has been waiting.
+
+The second condition is what separates a stall from ordinary slowness. One job
+waiting behind its matrix siblings while the others run is the scheduler
+placing work; a run whose jobs start one at a time over forty minutes was
+admitted in pieces, not stalled. The stalls measured here start the whole
+matrix in one batch, minutes apart, which is why they read as admission
+backlog rather than a per-job queue.
+
+These are **not** stalls, and are not counted against the threshold in
+section 6:
+
+- a run waiting on an environment approval or a required reviewer;
+- a run held by a `needs:` dependency that is still running;
+- a job that has started and is slow — capacity was found and the work is
+  slow;
+- a run covered by a reported incident. Record it like any other (section 4),
+  but the incident is the answer; do not investigate it a second time.
+
+Classify once, at the mark, from the run's own record:
+
+    gh run view <run-id> --json status,createdAt
+    gh run view <run-id> --json jobs \
+      --jq '.jobs[] | "\(.name)\t\(.status)\t\(.completedAt)"'
+
+Read the job `status` and `completedAt`, not `startedAt`: the API stamps
+`startedAt` when a job enters the queue, so a job that no runner has touched
+already carries the run's creation time and the field cannot tell waiting from
+running. A completed job carries a real `completedAt`; a queued one carries the
+zero time, `0001-01-01T00:00:00Z`.
+
+A run still `queued`, with ten `queued` jobs and ten zero `completedAt` values
+at fifteen minutes, is a platform stall. Nothing else needs to be checked to
+apply this policy.
+
+## 2. The baseline this policy is written against
+
+The sample is the 154 runs of this repository's workflow up to 2026-11-29.
+Roughly four runs in five start in seconds — the median queue for a run that
+starts promptly is 3 seconds. The rest are stalls of the shape in section 1:
+29 runs, about 19% of the sample, waited more than ten minutes, and the worst
+waited 201 minutes. Every one of them ran to completion once it started; none
+was cancelled, failed on admission, or needed anything from the repository to
+get moving.
+
+Two facts from the sample shape the rules below. First, a stalled run is
+stalled as a whole: the ten jobs are unassigned together and then start
+together, so there is no "healthy subset" to grade and no partially useful run
+to wait on. Second, the stalls do not follow a schedule, a branch or a change:
+they appear across weeks, branches and package sizes, which is why section 6
+counts them over a rolling window rather than looking for a trigger.
+
+The 03:22–03:48 UTC Actions incident on 2026-11-29 sits outside every stall in
+the sample. The stalls are therefore not the recorded incident wearing a
+different hat, and a quiet status page does not make a stall a repository bug.
+
+## 3. Do not cancel, do not rerun, and do not push
+
+**A stalled run is left alone until it starts.** Cancelling it and rerunning,
+pushing an empty commit, or amending the tip to "retrigger" all do the same
+thing: they put another run into the same backlog, and the new run waits just
+as long. That was measured, not assumed — runs that were cancelled and
+rerun waited the full 60-plus minutes a second time.
+
+Cancelling a queued run is also unreliable. Run `46315572961` was cancelled
+while queued and started anyway, 78 minutes after it was created. A cancel
+that does not cancel costs a run without returning any capacity, and it leaves
+the PR's check history with an abandoned attempt that a reviewer has to read
+past.
+
+**Do not push while it is stalled either.** A push does not queue behind the
+waiting run; it opens a second run beside it, and the first one stays in the
+backlog, because nothing cancels it and this section has just said not to try.
+Holding the branch until the run starts is the only behaviour that costs
+nothing: the commit is not lost, it is one `git push` away when a runner
+arrives.
+
+The failure is in this repository's own record. Three pushes to one docs branch
+(`663217a`, `1117924`, `77bc919`) left three queued runs at once, and none of
+them had started; two of the three grade heads that no longer exist, so they
+cannot turn the PR green whatever they report. Three runs are not three chances
+at a runner, they are three entries in the same queue, and the check the PR
+actually needs is the newest one — which then waits behind its own dead
+siblings.
+
+**The queue is served oldest-first.** The full history available here — 160
+runs of this workflow from 2026-11-23 to 2026-11-30, 1,543 admitted jobs —
+puts every run's first admission in creation order: over all 11,935 pairs of
+runs, no later-created run started before an earlier-created one, and no
+later-created run finished while an older run still had jobs waiting to
+start. The stalls illustrate that order rather than contradict it. The run
+created at 23:59:31Z was admitted at 03:00:41Z, ahead of every newer run;
+once it finished, the run created at 01:50:41Z began at 03:35:16Z while the
+runs created at 02:15, 02:26 and 02:41 stayed wholly queued, and its
+`asan+ubsan` job waited 104 minutes against `macos-latest Debug`'s 112.
+
+Admission is ordered by run, not by job. With a peak of 19 jobs running at
+once, a run's jobs start and finish out of sequence within its turn, and its
+remaining jobs can start after the next run has already begun: 19 of the 154
+hand-overs between runs overlapped. What never happened is one run jumping
+the line. That is why a push during a stall is the worst move available —
+the run it opens joins the back of the queue, and the tip's own run is
+pushed further from a runner with every entry added ahead of it.
+
+One observation cuts against reading that order as global. In the 04:08
+batch the run opened by main's `03:40:37Z` push was admitted at 04:08:02,
+ahead of the docs-branch tip created at `02:41:33Z`, which started at
+04:09:24: a newer run on one ref ahead of an older run on another. That
+pair is all it shows. A single batch does not settle the general rule,
+and it cannot tell a per-ref queue apart from a global one that drains
+several refs at once under saturation, so read the ordering as per
+branch or ref until a batch with refs of different ages says otherwise.
+
+The exception is a change the run would grade incorrectly: a broken build, a
+check failing for a reason the review found. Push it, and record the run it
+opens in the same comment (section 4) rather than pretending the branch did not
+move.
+
+The rule, in one line: **if the run is stalled, wait; if it is not stalled, do
+not touch it, and do not push into the wait.** Every stalled run in the sample
+started within 201 minutes, and most within 80. Nothing is gained by acting on
+the queue and something is lost — a run, a check history, and the record in
+section 4.
+
+A run stalled past two hours changes none of this. That is not a reason to
+cancel it or to push past it; it is a reason to escalate under section 6, and
+the run stays where it is while the escalation happens.
+
+## 4. Record the run when it is classified
+
+At the fifteen-minute mark, post one comment on the PR. Three lines per run,
+no more:
+
+    stalled: <run url>
+    created <ISO-8601 timestamp>, classified stalled at <ISO-8601 timestamp>
+    jobs started at <ISO-8601 timestamp> (waited <N> min)
+
+The last line is written when the run starts, in an edit to the same comment. A
+comment starts no run and changes no check, which is why it is the place for
+this and the PR body is not.
+
+### 4.1 Several runs on one PR
+
+A PR can end up with more than one run waiting, by accident or because
+section 3's exception applied. Handle them in the one comment, not one comment
+each:
+
+- **one block per run, newest first**, each naming the head it grades. Two runs
+  of the same PR are one stall episode; section 6 counts episodes per PR, not
+  runs, or a single bad afternoon would read as three separate incidents;
+- **only the newest can turn the PR green.** A run for a superseded head grades
+  code nobody will merge, so it is recorded and then ignored — not waited on,
+  not cancelled (section 3), and never cited as the check that is outstanding;
+- **edit, do not repost.** The comment is the record of the episode; a second
+  comment splits it into two logs that section 6 then has to add up by hand;
+- **collapse what is settled.** Past three runs, reduce the oldest blocks to one
+  line each — run URL, head, wait, `superseded` — and keep at most three full
+  blocks. The comment stays readable and the count stays intact.
+
+The point is the count. Section 6 escalates on stalls per rolling week, and a
+stall that was never written down is a stall that cannot be counted; the next
+investigation then starts from zero, as this one did.
+
+## 5. Keep local evidence while the wait runs
+
+A stall is not an idle period. Run the same checks locally that the workflow
+would run, and put the results in the same comment:
+
+- `cmake --build --preset debug -j 2`, then `ctest --preset debug` — the full
+  suite, not a filter;
+- `sh tools/check-format.sh` — the same script the `format` job runs, at the
+  pinned clang-format 18.1.8;
+- `sh tools/check-offline-build.sh debug` when the change touches the build;
+- `python check-doc-drift.py` and `python test-doc-drift.py`;
+- the G0 gate tests for the gates a change can move, if it can move one.
+
+State what was run and how it ended, including anything that failed. The local
+run is review evidence: it tells a reviewer the change is worth reading before
+the hosted run lands, and it tells whoever picks up the PR later whether the
+branch was green when it was parked. It is **not** gate evidence — branch
+protection asks for the ten context names, and only the hosted run supplies
+them.
+
+## 6. When a stall stops being bad luck
+
+A single stall is the platform being slow and needs nothing but the record in
+section 4. The recurrence is a different question, and these are the
+thresholds that turn it into one:
+
+- **three stalls in any rolling seven days**, counted from the comments in
+  section 4 as one episode per PR (section 4.1), not one per run; or
+- **one stall longer than two hours**; or
+- **stalls on two consecutive PRs**, even if both cleared quickly.
+
+At any of the three, open an issue titled `ci: platform queue stalls`, list
+every recorded run URL with its wait, and settle the structural question there
+rather than in a PR thread. What a PR does while that issue is open and the
+queue has still not moved is section 7. The options, in the order this policy
+prefers them:
+
+1. **Wait, documented.** The default while the thresholds are unmet, because
+   every measured stall cleared and no change to the repository was needed to
+   clear it.
+2. **Self-hosted runners for the Linux and Windows legs.** This takes eight of
+   the ten jobs out of the hosted pool, which is the only structural fix, but
+   the two `macos-latest` legs stay hosted and stay exposed, so it is a partial
+   fix that adds runner maintenance. It is worth it only once the thresholds
+   trip repeatedly, and it must be decided as a matrix change, not a temporary
+   reroute.
+3. **Fewer, larger jobs.** This reduces the number of admissions requested by
+   a run; it does not shorten an admission once the run is behind the backlog,
+   so it is hygiene, not a fix.
+
+What is not a fix, and must not be used to answer a stall: cancel-and-rerun
+(section 3), extra pushes, or dropping matrix legs to get the run through. A
+matrix shortened to dodge the queue trades a ten-platform answer for a faster
+one, and this repository does not make that trade.
+
+## 7. When the escalation changes nothing
+
+Section 6 escalates, and escalating does not move a queue. A PR can therefore
+reach a state this policy has so far been silent about: the issue is open, every
+rule in section 3 has been followed, and the merge is still blocked on required
+contexts no runner has produced. The policy calls that state **parked**: its
+section 4 comment lists the stalled runs, the escalation issue names the PR, and
+nothing has been pushed since the last run was recorded. Parking is recorded,
+not felt.
+
+**A parked PR may:**
+
+- stay open and reviewed — a reviewer reads a diff, not a check mark, and
+  section 5's local evidence is there for exactly this;
+- hold the work that follows it locally, ready to push when the queue moves,
+  without opening a run for it;
+- ask a maintainer to change the required-context set itself, once, on the
+  issue, naming the set that replaces it. That is the only route that merges
+  without the run, and it is a change to the gate rather than a waiver of it;
+- be closed if the change is no longer wanted. Closing decides the change; it
+  does not clear the queue.
+
+**A parked PR may not:**
+
+- merge on local evidence, or use an admin bypass where one exists. The
+  contexts are the gate, and "the run is stuck" is not a failing to be waived
+  past;
+- act on the queue at all. Section 3 names cancelling, rerunning and
+  retriggering by push; closing and reopening is the same act under a different
+  label;
+- shorten the matrix for itself: a protection change is a decision about every
+  PR, which is what makes it reviewable.
+
+Parked is not a shelf. The escalation issue owns the decision, and until it is
+made the PR stays where it is rather than drifting into a quiet merge or a quiet
+abandonment. Two costs are worth naming: a parked code PR pays for its review
+again on the rebase, which is why section 3 binds hardest on the PRs that matter,
+and enough parked PRs means the protection setting — not the queue — is the
+broken part.
+
+## 8. What this policy does not cover
+
+Hosted-runner billing, organisation runner groups and concurrency limits are
+maintainer-side settings, not repository configuration, and a stall that turns
+out to be one of those is a support case rather than an entry here. The
+stall classification in section 1 is what decides which of the two a wait is:
+a run whose jobs are all unassigned and whose status page is quiet is this
+policy's business, and everything else goes to the maintainer who owns the
+setting.

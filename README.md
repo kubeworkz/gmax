@@ -215,5 +215,6 @@ tools/         dependency bootstrap, formatting, offline-build checks
 - [`docs/adr/`](docs/adr) — decision records for SAT integration, the pattern IR and deterministic threading.
 - [`docs/specs/`](docs/specs) — design notes and intake drafts, including the [WP-104 scan frame model](docs/specs/WP-104-scan-frame-model.md).
 - [`docs/gates/`](docs/gates) — G0 gate pack and sign-off evidence.
+- [`docs/ci-queue-policy.md`](docs/ci-queue-policy.md) — what to do while a hosted run sits queued, and when the recurrence stops being bad luck.
 
 The governing rule across all tools is determinism: the same netlist, library, constraints and seed must produce byte-identical patterns and reports, and multithreaded results must merge in fault-ID order.
