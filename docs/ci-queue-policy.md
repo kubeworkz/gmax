@@ -127,6 +127,15 @@ the line. That is why a push during a stall is the worst move available —
 the run it opens joins the back of the queue, and the tip's own run is
 pushed further from a runner with every entry added ahead of it.
 
+One observation cuts against reading that order as global. In the 04:08
+batch the run opened by main's `03:40:37Z` push was admitted at 04:08:02,
+ahead of the docs-branch tip created at `02:41:33Z`, which started at
+04:09:24; oldest-first held within each branch. A single batch does not
+settle the general rule, and it cannot tell a per-ref queue apart from a
+global one that drains several refs at once under saturation, so read the
+ordering as per branch or ref until a batch with refs of different ages
+says otherwise.
+
 The exception is a change the run would grade incorrectly: a broken build, a
 check failing for a reason the review found. Push it, and record the run it
 opens in the same comment (section 4) rather than pretending the branch did not
