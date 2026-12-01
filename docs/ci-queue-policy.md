@@ -133,6 +133,29 @@ the ten jobs were never waiting together, and two of the first four had
 completed before the gap began. Like the other two, it is not folded into
 the 154-run sample or its percentages.
 
+Run `46551380087` (main, `29760bd`, the merge of #38, created
+2026-12-01T01:11:50Z) is the fourth shape, and the first one that did not
+clear. All ten jobs were unassigned at 01:11:51 and the first admission was
+`windows-latest Release` at 09:12:52, 8 hours 01 minute 02 seconds later.
+The other eight followed between 09:16:48 and 09:33:22, each running 20 to
+113 seconds. `macos-latest Release` never got a runner at all: its entry has
+no runner name and no steps, and GitHub cancelled it at 09:44:26, 8 hours 32
+minutes 35 seconds after creation, so the run ended `failure` at 09:44:27 in
+8 hours 32 minutes 37 seconds with nine legs green. The job's check run says
+why in two annotations: "The job was not acquired by Runner of type hosted
+even after multiple attempts", and a notice that "capacity constraints" can
+make macOS arm64 jobs queue longer.
+
+For this policy it is a section 1 stall that ended differently. Until
+09:12:52 the run met all three of section 1's conditions, across 8 hours
+rather than the sample's 201-minute worst case, and section 3's answer was
+still to leave it alone. The new part is the ending: the waiting leg was
+cancelled by the platform, neither admitted nor failed, so `main` carries a
+red run with no repository failure behind it. Nothing in section 5
+reproduces that, and no remedy in section 3 reaches it, because the run was
+finished before anything could have been done to it. It is not folded into
+the 154-run sample or its percentages either.
+
 ## 3. Do not cancel, do not rerun, and do not push
 
 **A stalled run is left alone until it starts.** Cancelling it and rerunning,
