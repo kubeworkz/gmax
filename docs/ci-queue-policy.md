@@ -186,6 +186,33 @@ reproduces that, and no remedy in section 3 reaches it, because the run was
 finished before anything could have been done to it. It is not folded into
 the 154-run sample or its percentages either.
 
+Run `46725946794` (PR #42, `d0acc6d`, created 19:24:28Z) is the second
+cancellation, and the first on a pull request rather than `main`. Nine legs
+were admitted within four seconds and green by 19:26:58; `macos-latest Debug`
+queued until 19:34:34 and then ran a minute. `macos-latest Release` never got
+a runner and was cancelled at 19:39:31, 15 minutes 03 seconds after creation,
+with the two annotations quoted above. The run ended `failure` at 19:39:32
+with nine legs green. Section 3.1 was then applied to that one leg: the rerun
+was admitted after 5 minutes 05 seconds and the run went green on attempt 2.
+
+Run `46740466532` (main, `86f8e5c`, the merge of #42, created 20:41:08Z) is
+the third, and the first with both `macos-latest` legs at once. Eight legs
+were admitted within six seconds and green by 20:44:18; both `macos-latest`
+legs never got a runner and were cancelled at 20:56:11, 15 minutes 03 seconds
+after creation, with the same two annotations. The run ended `failure` at
+20:56:12 with eight legs green and no repository failure behind it. Section
+3.1 then reran the two cancelled legs: job records were created at 21:21:50,
+both had runner names at 21:21:54, and after 51 and 78 seconds of work the run
+went green at 21:23:13, which is `main`'s tip.
+
+Both cancellations ended 15 minutes 03 seconds after creation, against the 8
+hours 32 minutes of `46551380087` and the sample's 201-minute worst case. The
+two figures are equal, which is the only evidence so far that a cancelled leg
+is ended by something on the host side rather than by capacity failing; the
+record states the observation and does not name a mechanism. Neither run meets
+the two-hour threshold in section 6: the longest wait either produced is the
+15 minutes 03 seconds above, so no crossing of that threshold is claimed here.
+
 ## 3. Do not cancel, do not rerun, and do not push
 
 **A stalled run is left alone until it starts.** Cancelling it and rerunning,
