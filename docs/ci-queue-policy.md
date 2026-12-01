@@ -87,6 +87,36 @@ support. And the test itself is not widened to cover it: a run whose nine legs
 finished says nothing about admission order, and the baseline in section 2 is
 a statement about runs, not jobs.
 
+### 1.2 A stall that ends in a cancellation
+
+Section 1 says what a stall is while it is happening. On 2026-12-01 a
+stalled run showed what one can end as. Run `46551380087` (main,
+`29760bd`, created 01:11:50Z) held all three conditions for eight hours,
+then did not clear: nine legs were admitted between 09:12:52 and 09:33:22,
+while `macos-latest Release` was cancelled at 09:44:26 without ever being
+assigned a runner — no runner name, no steps — so the run ended `failure`
+and left `main` red. The cancelled job's check run states the cause: "The
+job was not acquired by Runner of type hosted even after multiple
+attempts", with a notice that capacity constraints can make macOS arm64
+jobs queue longer.
+
+Two terms carry this subsection. The ending is a **platform
+cancellation**: a leg that was never executed and was withdrawn by the
+scheduler, which is a third outcome beside admitted-and-green and
+admitted-and-failed. And the classification does not move: the test is
+applied once, at the fifteen-minute mark, to the run as it stands then,
+and a run that met it stays a stall however it ends. Nothing is read
+backwards from an ending — a run that closes with one cancelled leg and
+nine green ones is not retroactively ordinary slowness in the sense of
+section 1.1, because at the mark no job had been picked up.
+
+A platform cancellation is not the cancellation section 3 forbids.
+Nothing in this repository asked for it, it fell on a run that had
+already finished, and it returned no capacity to anyone. It is also not
+evidence about the commit: the leg never ran, so it grades nothing, and
+the red check at the tip is a statement about the pool rather than about
+the tree. Section 3.1 says what may be done about it.
+
 ## 2. The baseline this policy is written against
 
 The sample is the 154 runs of this repository's workflow up to 2026-11-29.
@@ -226,7 +256,43 @@ section 4.
 
 A run stalled past two hours changes none of this. That is not a reason to
 cancel it or to push past it; it is a reason to escalate under section 6, and
-the run stays where it is while the escalation happens.
+the run stays where it is while the escalation happens. Once it has ended,
+section 3.1 is the only change.
+
+### 3.1 Rerunning the leg the platform cancelled
+
+Section 3 forbids a rerun because rerunning a queued run adds another
+entry to the queue the run is already in. Once the run has ended that
+reason is gone, and exactly one rerun is allowed:
+
+    gh run rerun <run-id> --failed
+
+It is allowed only on a run whose leg was platform-cancelled under
+section 1.2, and the conditions are what keep it from becoming the move
+this section forbids. The run must be `completed`: no queued or
+in-progress run is rerun, however long it has waited. The leg must carry
+the runner-acquisition annotation with an empty step list and no runner
+name; a leg that ran and failed is a real failure to investigate, and
+rerunning that is the rerun this section means. The command is `--failed`,
+so the one cancelled leg is queued again and the nine green ones are not.
+The branch does not move, so no second run is opened beside the first.
+
+What the rerun repairs is the record at the tip of `main`, not the
+commit. A merge commit whose run ended in a platform cancellation carries
+a red check with nothing wrong behind it, and this is the one repair that
+does not hide that. Both outcomes are expected. If the leg is admitted it
+runs and the run turns green as the run it already is. If it is not, the
+tip stays red, the annotation is recorded (section 4) and the wait is
+counted under section 6; the escalation is the answer then, not a second
+rerun.
+
+A red tip is a fact about the queue and is left readable. The next merge
+or push to `main` opens its own run against a newer commit, and the
+cancelled run stays red in the history where it belongs. The tip is
+repaired by this rerun or superseded by that next run; it is never made
+green by moving the tip to obtain a fresh run. That is the empty-commit
+move of this section under another name, and it leaves the cancelled leg
+in the history as it was.
 
 ## 4. Record the run when it is classified
 
