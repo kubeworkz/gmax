@@ -108,7 +108,7 @@ The 03:22–03:48 UTC Actions incident on 2026-11-29 sits outside every stall in
 the sample. The stalls are therefore not the recorded incident wearing a
 different hat, and a quiet status page does not make a stall a repository bug.
 
-The two runs that followed the sample close with both shapes visible. Run
+The first two runs after the sample close with both shapes visible. Run
 `46491203921` (main, `d371861`, created 2026-11-30T19:04:30Z) held all ten
 jobs queued for 6 minutes 09 seconds, admitted eight of them in a 16-second
 batch at 19:10:39–19:10:55 and the two `macos-latest` legs about five minutes
@@ -121,6 +121,17 @@ queued 178 minutes 34 seconds. Neither run is folded into the 154-run sample
 or its percentages. They are recorded because they are the nearest
 measurements to the state this policy ships in, and because together they show
 one queue under two saturations rather than two problems.
+
+Run `46531655067` (main, `2e2c556`, created 22:54:31Z) shows a third shape:
+admission in pieces. Four jobs — `G0 pinned-tool gates`, `asan+ubsan`,
+`windows-latest Release` and `format` — started over 16 minutes
+(23:06:46–23:10:44), then nothing was admitted for the next 17, and the
+remaining six arrived in ones and twos from 23:28:07 to 23:37:07. Every job
+was quick once it had a runner, 11 to 150 seconds, and the run finished at
+23:38:30 in 43 minutes 59 seconds. Section 1 does not reach this run either:
+the ten jobs were never waiting together, and two of the first four had
+completed before the gap began. Like the other two, it is not folded into
+the 154-run sample or its percentages.
 
 ## 3. Do not cancel, do not rerun, and do not push
 
