@@ -241,14 +241,15 @@ seconds. No leg was cancelled, so section 3.1 had nothing to rerun, and the
 run never concluded `failure`.
 
 By the test as written this is the shape section 1.1 describes rather than a
-stall: condition 2 failed from 00:56:23, when the ninth job was picked up. It
-is the same leg and the same label as the two cancellations above — a
-`macos-latest` job with no runner for twelve minutes — and the difference in
-outcome is the length of the wait: 12 minutes 06 seconds cleared and ran,
-15 minutes 03 seconds did not. That is one pair of observations taken hours
-apart, and no mechanism is drawn from it. What it settles is narrower: a
-single queued macOS leg at this length is not grounds for a rerun, because
-this one ran and the run finished green with no intervention.
+stall: condition 2 failed at 00:56:21, when `format` and `G0 pinned-tool
+gates` became the first two jobs picked up. It is the same leg and the same
+label as the two cancellations above — a `macos-latest` job with no runner
+for twelve minutes — and the difference in outcome is the length of the
+wait: 12 minutes 06 seconds cleared and ran, 15 minutes 03 seconds did not.
+That is one pair of observations taken hours apart, and no mechanism is
+drawn from it. What it settles is narrower: a single queued macOS leg at
+this length is not grounds for a rerun, because this one ran and the run
+finished green with no intervention.
 
 Neither run is counted as a stall in section 6. The longest wait either
 produced is the 12 minutes 06 seconds above, and the nine-leg run does not
