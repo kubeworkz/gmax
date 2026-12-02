@@ -429,6 +429,9 @@ no more:
 The last line is written when the run starts, in an edit to the same comment. A
 comment starts no run and changes no check, which is why it is the place for
 this and the PR body is not.
+A section 3.1 rerun is folded into that same comment: its outcome goes on
+the last line, in the edit that closes the block, so the rerun and the wait
+it repaired read as one record rather than two.
 
 ### 4.1 Several runs on one PR
 
