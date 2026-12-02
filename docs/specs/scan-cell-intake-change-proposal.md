@@ -75,7 +75,7 @@ end at the refusal.
 
 One pass, in the front end, before flatten:
 
-1. **Input is the TBD-01 mapping table**, in the thirteen columns the G0
+1. **Input is the TBD-01 mapping table**, in the twelve columns the G0
    sign-off package already requires (section 6.2): library cell,
    sequential type, data pin, clock pin, enable pin, async set/reset pins,
    scan data pin, scan enable pin, scan out pin, active levels, scan
