@@ -251,9 +251,32 @@ drawn from it. What it settles is narrower: a single queued macOS leg at
 this length is not grounds for a rerun, because this one ran and the run
 finished green with no intervention.
 
-Neither run is counted as a stall in section 6. The longest wait either
-produced is the 12 minutes 06 seconds above, and the nine-leg run does not
-meet section 1 at all.
+Neither of those two starts is counted as a stall in section 6. The longest
+wait either produced is the 12 minutes 06 seconds above, and the nine-leg
+run does not meet section 1 at all.
+
+Run `46794107944` (main, `23be55d`, the merge of #45, created
+2026-12-02T02:19:07Z) is the third start, and the one where the test fires
+and the wait still ends green. All ten jobs entered `queued` together at
+02:19:08 carrying ten zero `completedAt` values, and all ten were still
+queued at 02:34:07, the fifteen-minute mark, so by section 1 this was a
+platform stall.
+
+The run then cleared by itself. The first runner was assigned at 02:39:30
+and the last leg was admitted five seconds later, 20 minutes 23 seconds
+after creation; every leg finished green and the run ended `success` on
+attempt 1 at 02:42:05, 22 minutes 58 seconds end to end.
+
+What it settles is the case the two starts above leave open: a run that
+meets section 1 at the mark can still clear on its own, and the test says
+when to stop waiting on the repository rather than predicting how the wait
+ends. Nothing in section 3 was needed — no cancellation, nothing for 3.1 to
+rerun — and the run finished with all ten contexts green.
+
+Unlike those two starts, this run does meet section 1, so section 6 counts
+it as a stall. It is one stall of 20 minutes 23 seconds, under the two-hour
+threshold, and the PR before it produced no stall, so none of section 6's
+three thresholds trips.
 
 ## 3. Do not cancel, do not rerun, and do not push
 
