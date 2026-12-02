@@ -213,6 +213,47 @@ record states the observation and does not name a mechanism. Neither run meets
 the two-hour threshold in section 6: the longest wait either produced is the
 15 minutes 03 seconds above, so no crossing of that threshold is claimed here.
 
+Run `46780555287` (PR #44, `8302c56`, created 2026-12-02T00:38:08Z) begins
+like every stall in the sample and does not become one. All ten jobs were
+unassigned at creation and entered `queued` together at 00:38:09. The first
+runner was assigned at 00:38:55, 47 seconds later, and the last leg was
+admitted at 00:39:12, so the whole matrix was running within 64 seconds of
+creation and green by 00:41:43: `success` on attempt 1, 3 minutes 35 seconds
+end to end, nothing cancelled and no section 3.1 rerun.
+
+It is the shallowest instance of this shape recorded in this section, under a
+minute against the 6 minutes 09 seconds of `46491203921`, and the one that
+settles what the start means. All ten jobs unassigned at creation is how this
+workflow begins whether or not the pool is behind, because the ten are
+dispatched together, so the state carries no information on its own. Section
+1 tests at the fifteen-minute mark for that reason, and this run is the
+measurement behind the caution: read at the first minute it would have been
+a stall, and none of section 3 would have been needed. It is not folded into
+the 154-run sample or its percentages.
+
+Run `46782845569` (main, `3bab06d`, the merge of #44, created
+2026-12-02T00:54:30Z) is the other start, and the shortest wait this section
+records on a single leg. Nine jobs were admitted between 00:56:21 and
+00:56:23 and green by 00:58:17. `macos-latest Debug` stayed `queued` from
+00:54:31 to 01:06:37 — 12 minutes 06 seconds — and then ran in 39 seconds;
+the run went green at 01:07:17, `success` on attempt 1 in 12 minutes 47
+seconds. No leg was cancelled, so section 3.1 had nothing to rerun, and the
+run never concluded `failure`.
+
+By the test as written this is the shape section 1.1 describes rather than a
+stall: condition 2 failed from 00:56:23, when the ninth job was picked up. It
+is the same leg and the same label as the two cancellations above — a
+`macos-latest` job with no runner for twelve minutes — and the difference in
+outcome is the length of the wait: 12 minutes 06 seconds cleared and ran,
+15 minutes 03 seconds did not. That is one pair of observations taken hours
+apart, and no mechanism is drawn from it. What it settles is narrower: a
+single queued macOS leg at this length is not grounds for a rerun, because
+this one ran and the run finished green with no intervention.
+
+Neither run is counted as a stall in section 6. The longest wait either
+produced is the 12 minutes 06 seconds above, and the nine-leg run does not
+meet section 1 at all.
+
 ## 3. Do not cancel, do not rerun, and do not push
 
 **A stalled run is left alone until it starts.** Cancelling it and rerunning,
