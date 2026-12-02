@@ -322,8 +322,8 @@ PR and all three short of the two hours in section 6. On the record as kept
 the count now stands at three, which is section 6's first threshold, and the
 stalls fall on consecutive PRs, which is its third. Section 6 asks for an
 issue titled `ci: platform queue stalls` at either; it counts episodes from
-the section 4 comments and these three were recorded here instead, so the
-issue is owed on this record and has not been filed.
+the section 4 comments, and these three were recorded here instead, so the
+count stands on this record. That issue is filed as #49.
 
 ## 3. Do not cancel, do not rerun, and do not push
 
