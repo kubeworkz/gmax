@@ -302,6 +302,29 @@ section 6. Whether the consecutive-PR threshold now trips is a section 4
 counting question, one episode per PR, and section 6's issue follows from
 that count rather than from this record.
 
+Run `46808275856` (PR #47, `d021cc6`, created 2026-12-02T04:13:14Z) is the
+fifth start. All ten jobs were queued together at creation and stayed queued
+until 05:04:31, 51 minutes 17 seconds, when the whole matrix was picked up
+within five seconds; every leg was green and the run ended `success` on
+attempt 1 at 05:07:34, 54 minutes 20 seconds after creation.
+
+This is the case the section would want least. The PR that carried the record
+of the stalls above was itself carried by the queue: 51 minutes 17 seconds of
+admission backlog accumulated while that PR documented a 20 minute 23 second
+one, longer than the wait it was describing and longer than the split start
+before it. What it adds to the shape of the evidence is that the batch held
+here, all ten legs together inside five seconds, as section 1 describes the
+measured stalls, where the run above came in two groups.
+
+That makes three stalls in this section from one day: `46794107944` on the
+merge of #45, `46797968344` on #46, and this one on #47, each on a different
+PR and all three short of the two hours in section 6. On the record as kept
+the count now stands at three, which is section 6's first threshold, and the
+stalls fall on consecutive PRs, which is its third. Section 6 asks for an
+issue titled `ci: platform queue stalls` at either; it counts episodes from
+the section 4 comments and these three were recorded here instead, so the
+issue is owed on this record and has not been filed.
+
 ## 3. Do not cancel, do not rerun, and do not push
 
 **A stalled run is left alone until it starts.** Cancelling it and rerunning,
