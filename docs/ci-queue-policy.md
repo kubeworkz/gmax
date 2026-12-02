@@ -547,9 +547,9 @@ not felt.
 Parked is not a shelf. The escalation issue owns the decision, and until it is
 made the PR stays where it is rather than drifting into a quiet merge or a quiet
 abandonment. Two costs are worth naming: a parked code PR pays for its review
-again on the rebase, which is why section 3 binds hardest on the PRs that matter,
-and enough parked PRs means the protection setting — not the queue — is the
-broken part.
+again on the rebase, which is why section 3 binds hardest on the PRs that
+matter, and enough parked PRs means the protection setting — not the queue —
+is the broken part.
 
 ## 8. What this policy does not cover
 
