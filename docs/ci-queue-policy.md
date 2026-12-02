@@ -138,7 +138,8 @@ The 03:22–03:48 UTC Actions incident on 2026-11-29 sits outside every stall in
 the sample. The stalls are therefore not the recorded incident wearing a
 different hat, and a quiet status page does not make a stall a repository bug.
 
-The first two runs after the sample close with both shapes visible. Run
+Two runs from 2026-11-30, the day after the sample closes, show both
+shapes. Run
 `46491203921` (main, `d371861`, created 2026-11-30T19:04:30Z) held all ten
 jobs queued for 6 minutes 09 seconds, admitted eight of them in a 16-second
 batch at 19:10:39–19:10:55 and the two `macos-latest` legs about five minutes
@@ -203,7 +204,7 @@ after creation, with the same two annotations. The run ended `failure` at
 20:56:12 with eight legs green and no repository failure behind it. Section
 3.1 then reran the two cancelled legs: job records were created at 21:21:50,
 both had runner names at 21:21:54, and after 51 and 78 seconds of work the run
-went green at 21:23:13, which is `main`'s tip.
+went green at 21:23:13, which was `main`'s tip at the time.
 
 Both cancellations ended 15 minutes 03 seconds after creation, against the 8
 hours 32 minutes of `46551380087` and the sample's 201-minute worst case. The
@@ -262,9 +263,9 @@ and the wait still ends green. All ten jobs entered `queued` together at
 queued at 02:34:07, the fifteen-minute mark, so by section 1 this was a
 platform stall.
 
-The run then cleared by itself. The first runner was assigned at 02:39:30
-and the last leg was admitted five seconds later, 20 minutes 23 seconds
-after creation; every leg finished green and the run ended `success` on
+The run then cleared by itself. The first runner was assigned at 02:39:30,
+20 minutes 23 seconds after creation, and the last leg was admitted five
+seconds later; every leg finished green and the run ended `success` on
 attempt 1 at 02:42:05, 22 minutes 58 seconds end to end.
 
 What it settles is the case the two starts above leave open: a run that
