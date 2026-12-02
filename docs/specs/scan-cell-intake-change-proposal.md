@@ -26,7 +26,7 @@ Four facts, each readable at `a156a86`:
 
 - **Liberty already carries the declarations.** `liberty.cpp:450` reads a
   cell's `test_cell` block into `TestCell`, keyed by `signal_type`
-  (`liberty.h:71`). `liberty.h:70` states the division of work: "WP-101
+  (`liberty.h:70`). `liberty.h:70-71` states the division of work: "WP-101
   turns this into scan mapping; WP-003 only preserves what the library
   declared."
 - **The Verilog importer never produces a scan cell.** Every sequential
@@ -39,8 +39,9 @@ Four facts, each readable at `a156a86`:
 - **The consumers refuse anything else.** `scan_map.cpp:127` rejects a net
   named in a `--scan-map` whose driver is not a `ScanCell`;
   `derive_chain_map` (:150) collects only that type; `build_scan_view`
-  (:176) then requires the data net at fanin 0 and the clock at fanin 1,
-  and rejects a gate with fewer than two fanins.
+  rejects a gate that is not one (:176) and a gate with fewer than two
+  fanins (:189), then reads fanin 0 as the data net and fanin 1 as the
+  clock (:205).
 - **The flat view cannot be repaired afterwards.** `scan_map.h:125` records
   why the map is keyed by the net a cell drives: "the flattened netlist
   keeps no per-gate name". The same holds for the cell type.
@@ -50,8 +51,9 @@ Four facts, each readable at `a156a86`:
 
 The database needs no change for it. `GateType::ScanCell` is already in the
 serialised enum (`ids.h:42`), the `.dfdb` reader's range check admits it
-(`dfdb.cpp:566`), and `constraints.cpp:349` already treats it as a
-sequential cell. The gap is in the producer, not in the store.
+(`dfdb.cpp:566`), and `constraints.cpp:264` counts it as state-holding
+while `:270` counts it as edge-triggered. The gap is in the producer, not
+in the store.
 
 ## 3. The option that is not taken: widen the map
 
@@ -146,9 +148,10 @@ review are identical either way.
   port, the boundary in section 5 has failed and the work belongs in
   WP-101 instead.
 - **A fourth CLI surface.** A profile key would be better than a flag, and
-  there is no profile loader in the tree today (`read_verilog` takes
-  positionals only), so the flag is the P0 shape and the profile key is its
-  replacement, not a parallel path.
+  no chip-profile loader reads `profiles/` today: the only profile option
+  in the shell is the capture procedure's (`commands.cpp:579`), and
+  `read_verilog` takes positionals only. So the flag is the P0 shape and
+  the profile key is its replacement, not a parallel path.
 
 ## 8. Open questions for the approver
 

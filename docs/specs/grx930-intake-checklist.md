@@ -2,7 +2,8 @@
 
 - Status: **intake request, no gate effect.** It restates G0 requests R4 and
   R5 for grx930, one row per deliverable, and adds the two things neither
-  request names: the stitching statement and the mapping table's consumer.
+  request names for grx930: the stitching statement and a tool consumer
+  for the mapping table.
 - Owner: DFT lead (intake audit). Design delivers TBD-01; DFT delivers
   TBD-03.
 - Written against `main` at `a156a86`; the code statements were read there.
@@ -115,13 +116,13 @@ mapping table until the classification pass lands.
 
 | Item | State | Why |
 |---|---|---|
-| grx930 netlist | Does not exist | No grx930 netlist in the tree; every `[INTAKE]` field of architecture 16.3 is `TBD` |
+| grx930 netlist | Does not exist | No grx930 netlist in the tree; every `[INTAKE]` field of architecture 16.3 except the assumed mux-D scan style is `TBD` |
 | grx930 Liberty set | Does not exist | No grx930 library in the tree |
 | Scan-cell mapping table | Does not exist | And it would have no consumer today: the importer emits no scan cell (readiness note section 3) |
 | grx930 scan spec | Does not exist | The G100 draft is not it; the draft's own unresolved-values table is the evidence |
 | G0-D04 | Open | Blocks WP-101 |
 | G0-D05 | Open | Closes only on the accepted grx930 set |
-| grx930 profile | `TBD` everywhere | `profiles/grx930/` is empty |
+| grx930 profile | `TBD` except the assumed mux-D scan style | `profiles/grx930/` holds only `.gitkeep` |
 
 ## 7. Not in this checklist
 
