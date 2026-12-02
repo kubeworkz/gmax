@@ -278,6 +278,30 @@ it as a stall. It is one stall of 20 minutes 23 seconds, under the two-hour
 threshold, and the PR before it produced no stall, so none of section 6's
 three thresholds trips.
 
+Run `46797968344` (PR #46, `c4bbc83`, created 2026-12-02T02:49:38Z) is the
+fourth start, and the longest wait in this section that still ended green.
+All ten jobs were queued together at creation and still queued at the
+fifteen-minute mark. `G0 pinned-tool gates` was then admitted on its own at
+03:46:31, 56 minutes 53 seconds in, and the other nine were not admitted
+until it had finished: `format` at 03:56:13 and the remaining eight between
+03:56:26 and 03:56:28. Every leg was green, and the run ended `success` on
+attempt 1 at 03:58:10, 1 hour 08 minutes 32 seconds after creation.
+
+What it adds is the split. Unlike the cases above, this one did not clear in
+one batch: a single leg was picked up at 03:46:31, ran to `success` at
+03:49:10, and the other nine followed seven minutes later. The test is read
+at the mark and does not depend on the pattern after it, so the
+classification stands; what the case shows is that a run can meet section 1,
+wait 56 minutes 53 seconds for a first runner, take the rest in pieces, and
+still need nothing from the repository. It is also the run that carried the
+two shorter waits above into the queue: its own was longer than either.
+
+That makes it the second stall recorded from this day, after the 20 minutes
+23 seconds on the merge of #45, and both are well short of the two hours in
+section 6. Whether the consecutive-PR threshold now trips is a section 4
+counting question, one episode per PR, and section 6's issue follows from
+that count rather than from this record.
+
 ## 3. Do not cancel, do not rerun, and do not push
 
 **A stalled run is left alone until it starts.** Cancelling it and rerunning,
