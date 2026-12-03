@@ -39,8 +39,10 @@ section 6:
 - a run held by a `needs:` dependency that is still running;
 - a job that has started and is slow — capacity was found and the work is
   slow;
-- a run covered by a reported incident. Record it like any other (section 4),
-  but the incident is the answer; do not investigate it a second time.
+- a run covered by a reported incident. It is still recorded (section 4),
+  but under that section's incident exception: `recorded:` and the
+  incident id, not `stalled:` and a classification. The incident is the
+  answer; do not investigate it a second time.
 
 Classify once, at the mark, from the run's own record:
 
