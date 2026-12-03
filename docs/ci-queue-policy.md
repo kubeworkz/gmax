@@ -525,8 +525,9 @@ A single stall is the platform being slow and needs nothing but the record in
 section 4. The recurrence is a different question, and these are the
 thresholds that turn it into one:
 
-- **three stalls in any rolling seven days**, counted from the comments in
-  section 4 as one episode per PR (section 4.1), not one per run; or
+- **three stalls in any rolling seven days**, counted from the `stalled:`
+  blocks in section 4's comments as one episode per PR (section 4.1), not
+  one per run; or
 - **one stall longer than two hours**; or
 - **stalls on two consecutive PRs**, even if both cleared quickly.
 
