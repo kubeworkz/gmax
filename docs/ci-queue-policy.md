@@ -324,13 +324,25 @@ The incident is `121bhnw0ptrb`, open on the window the run waited in, so
 section 1's incident bullet applies: the incident is the answer for the
 six minutes before the first runner and for the hour on the macOS leg,
 and nothing here is a finding about the repository. Section 6 counts
-neither the run nor the episode. The comment below is the episode's one
-record, kept in the section 4 form and to the three lines that form
-allows; its last line carries the first admission, and the hour on the
-macOS leg is written above it rather than added as a fourth line.
+neither the run nor the episode.
 
-    stalled: https://github.com/kubeworkz/gmax/actions/runs/46971149686
-    created 2026-12-02T21:08:58Z, classified stalled at 2026-12-02T21:23:58Z
+Section 1's test does not call this run a stall, and the record below
+says so rather than claiming a classification the test refused.
+Condition 2 failed at 21:15:49Z, when `windows-latest Debug` completed
+and put the first real `completedAt` in the run, ten minutes before the
+fifteen-minute mark; at 21:23:58Z one leg had been picked up and run
+while the other nine waited, which is the shape condition 2 exists to
+separate from a stall.
+The block is written because the incident bullet asks for the run to be
+recorded, not because the run passed the test, so its first line reads
+`recorded` and its middle line names the incident where the template
+names a classification. It is the episode's one comment, kept to the
+section 4 form's three lines; the last line carries the first admission,
+and the hour on the macOS leg is written above it rather than added as a
+fourth line.
+
+    recorded: https://github.com/kubeworkz/gmax/actions/runs/46971149686
+    created 2026-12-02T21:08:58Z, incident 121bhnw0ptrb, no section 1 stall
     jobs started at 2026-12-02T21:14:37Z (waited 6 min)
 
 ## 3. Do not cancel, do not rerun, and do not push
