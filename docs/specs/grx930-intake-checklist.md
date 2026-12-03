@@ -29,12 +29,32 @@ acceptance closes nothing.
 | TBD-01c | Scan-cell mapping table | One row per sequential cell type, in the twelve columns of G0 section 6.2 | Every sequential type in the netlist has a row; no row names a type the netlist does not instantiate; every active level stated | WP-101; the classification pass in `docs/specs/scan-cell-intake-change-proposal.md` |
 | TBD-01d | Stitching statement | The word `unstitched`, or `pre-stitched` plus chain definitions: chain order, and per chain the cells in bit order as Q-net names, with SI, SO and SE port names | A pre-stitched package carries a `--scan-map`-shaped JSON that `run_atpg --scan-map` reads without a refusal; an unstitched package says so in one sentence in its README | Section 4 below; WP-102 |
 | TBD-01e | Async and gated control inventory | Reset and set nets, with the group each belongs to; gated clocks, with the enable net; which of them reach the top level | Every async and gated control named, and its top-level reachability stated | WP-101, WP-103 (DFT004, DFT005) |
-| TBD-01f | X-source inventory for the block | Memories, analog macros, black boxes and synchronizers, by instance pattern | The list covers every instance the netlist has of each named kind | WP-209 (policy is TBD-07, M2) |
+| TBD-01f | X-source inventory for the block | Memories, analog macros, black boxes and synchronizers, by instance pattern; dated 2026-12-03, the Linux boot path's X-sources as well (section 2.1) | The list covers every instance the netlist has of each named kind | WP-209 (policy is TBD-07, M2) |
 
 TBD-01d is the row that decides the schedule, and section 4 says why. The
 package is one delivery: a netlist without its Liberty set or its mapping
 table cannot be consumed, and splitting the delivery only moves the
 refusal later.
+
+### 2.1 Scope note, 2026-12-03: the chip direction is now Linux compatible
+
+The stated direction for grx930 is now Linux compatible. That is a
+direction change, not a change to any deliverable above, and it enlarges
+TBD-01f rather than narrowing it: a Linux-capable boot path would be
+assumed to touch the caches, the DDR PHY, the PLLs and the analog
+macros, so the X-source inventory should be prepared to name those
+instances too. The same direction hardens three TBD-03 fields — 5 (clock
+plan), 9 (lockup and clock mixing) and 11 (power domains) — because each
+now describes clocks, crossings and supplies that must exist for Linux to
+run, not only for a stuck-at test.
+
+This note records the scope; it does not order the work. Whether Linux
+must boot at speed before or after a stuck-at-only first pass is a
+sequencing decision. Phase 5 carries the SRAM BIST and TBD-14 asks for its
+memories at M25, so the two orders cost differently and neither is chosen
+here: that is an ARCH decision, recorded in the architecture and in the
+plan revision. Nothing in the gated plan or architecture documents changes
+on the strength of this note.
 
 ## 3. TBD-03 — the grx930 scan specification
 

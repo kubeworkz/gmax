@@ -39,8 +39,10 @@ section 6:
 - a run held by a `needs:` dependency that is still running;
 - a job that has started and is slow — capacity was found and the work is
   slow;
-- a run covered by a reported incident. Record it like any other (section 4),
-  but the incident is the answer; do not investigate it a second time.
+- a run covered by a reported incident. It is still recorded (section 4),
+  but under that section's incident exception: `recorded:` and the
+  incident id, not `stalled:` and a classification. The incident is the
+  answer; do not investigate it a second time.
 
 Classify once, at the mark, from the run's own record:
 
@@ -310,6 +312,41 @@ is section 6's first threshold, and the stalls fall on consecutive PRs, which
 is its third; the episodes are in the section 4 comments on those three PRs,
 and the issue section 6 asks for at either threshold is filed as #49.
 
+Run `46971149686` (PR #50, `3576194`, created 2026-12-02T21:08:58Z) is the
+day's last wait and the only one this section records under a reported
+incident. All ten jobs were dispatched together at creation; the first
+runner was assigned to `windows-latest Debug` at 21:14:37Z, 5 minutes
+39 seconds in, and that leg finished at 21:15:49Z. The other nine were
+admitted in ones and twos from 21:28:52, and `macos-latest Debug` did not
+start until 22:09:04Z, 60 minutes 05 seconds after creation. It then ran
+53 seconds, and the run went green at 22:09:58Z: `success` on attempt 1,
+1 hour 01 minute end to end, nothing cancelled and no section 3.1 rerun.
+
+The incident is `121bhnw0ptrb`, open on the window the run waited in, so
+section 1's incident bullet applies: the incident is the answer for the
+six minutes before the first runner and for the hour on the macOS leg,
+and nothing here is a finding about the repository. Section 6 counts
+neither the run nor the episode.
+
+Section 1's test does not call this run a stall, and the record below
+says so rather than claiming a classification the test refused.
+Condition 2 failed at 21:15:49Z, when `windows-latest Debug` completed
+and put the first real `completedAt` in the run, ten minutes before the
+fifteen-minute mark; at 21:23:58Z one leg had been picked up and run
+while the other nine waited, which is the shape condition 2 exists to
+separate from a stall.
+The block is written because the incident bullet asks for the run to be
+recorded, not because the run passed the test, so its first line reads
+`recorded` and its middle line names the incident where the template
+names a classification. It is the episode's one comment, kept to the
+section 4 form's three lines; the last line carries the first admission,
+and the hour on the macOS leg is written above it rather than added as a
+fourth line.
+
+    recorded: https://github.com/kubeworkz/gmax/actions/runs/46971149686
+    created 2026-12-02T21:08:58Z, incident 121bhnw0ptrb, no section 1 stall
+    jobs started at 2026-12-02T21:14:37Z (waited 6 min)
+
 ## 3. Do not cancel, do not rerun, and do not push
 
 **A stalled run is left alone until it starts.** Cancelling it and rerunning,
@@ -418,7 +455,7 @@ green by moving the tip to obtain a fresh run. That is the empty-commit
 move of this section under another name, and it leaves the cancelled leg
 in the history as it was.
 
-## 4. Record the run when it is classified
+## 4. Record the run at the mark
 
 At the fifteen-minute mark, post one comment on the PR. Three lines per run,
 no more:
@@ -426,6 +463,12 @@ no more:
     stalled: <run url>
     created <ISO-8601 timestamp>, classified stalled at <ISO-8601 timestamp>
     jobs started at <ISO-8601 timestamp> (waited <N> min)
+
+The one exception is a run recorded under a reported incident that fails
+the section 1 test: its block keeps the three lines, but the first reads
+`recorded:` where the template puts `stalled:`, and the middle line
+carries the incident id where the classification would go, as the
+`46971149686` block in section 2 does.
 
 The last line is written when the run starts, in an edit to the same comment.
 A comment starts no run and changes no check, which is why it is the place for
@@ -482,8 +525,9 @@ A single stall is the platform being slow and needs nothing but the record in
 section 4. The recurrence is a different question, and these are the
 thresholds that turn it into one:
 
-- **three stalls in any rolling seven days**, counted from the comments in
-  section 4 as one episode per PR (section 4.1), not one per run; or
+- **three stalls in any rolling seven days**, counted from the `stalled:`
+  blocks in section 4's comments as one episode per PR (section 4.1), not
+  one per run; or
 - **one stall longer than two hours**; or
 - **stalls on two consecutive PRs**, even if both cleared quickly.
 
