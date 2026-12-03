@@ -2,6 +2,8 @@
 
 - Status: **proposal, no code, no gate effect.** It asks for an architecture
   change and a plan revision; nothing in it authorizes work.
+- Deferred on 2026-12-02 until TBD-01d states the path: the intake
+  checklist section 4.1 records the approving and closing triggers.
 - Owner: DFT lead.
 - Written against `main` at `a156a86`; every code statement below was read
   at that commit.

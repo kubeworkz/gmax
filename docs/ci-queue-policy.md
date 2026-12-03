@@ -7,13 +7,13 @@
 - Evidence: the 154-run sample measured on 2026-11-29 (section 2).
 
 > GitHub-hosted runners have left this repository's runs queued for tens of
-> minutes with all ten jobs unassigned and no incident reported. Nothing in the
-> repository causes it: there is no `concurrency:` group, the ten jobs are
-> ordinary `ubuntu-latest`, `macos-latest` and `windows-latest` entries, and the
-> repository has no self-hosted or larger runner. What was measured is a pool
-> admission backlog on GitHub's side, so this policy cannot be "make the run
-> start". It says how to classify the wait, what not to do to it, what to leave
-> behind while it lasts, and when the recurrence stops being bad luck.
+> minutes with all ten jobs unassigned and no incident reported. Nothing in
+> the repository causes it: there is no `concurrency:` group, the ten jobs are
+> ordinary `ubuntu-latest`, `macos-latest` and `windows-latest` entries, and
+> the repository has no self-hosted or larger runner. What was measured is a
+> pool admission backlog on GitHub's side, so this policy cannot be "make the
+> run start". It says how to classify the wait, what not to do to it, what to
+> leave behind while it lasts, and when the recurrence stops being bad luck.
 
 ## 1. What counts as a platform stall
 
@@ -51,8 +51,8 @@ Classify once, at the mark, from the run's own record:
 Read the job `status` and `completedAt`, not `startedAt`: the API stamps
 `startedAt` when a job enters the queue, so a job that no runner has touched
 already carries the run's creation time and the field cannot tell waiting from
-running. A completed job carries a real `completedAt`; a queued one carries the
-zero time, `0001-01-01T00:00:00Z`.
+running. A completed job carries a real `completedAt`; a queued one carries
+the zero time, `0001-01-01T00:00:00Z`.
 
 A run still `queued`, with ten `queued` jobs and ten zero `completedAt` values
 at fifteen minutes, is a platform stall. Nothing else needs to be checked to
@@ -138,7 +138,8 @@ The 03:22–03:48 UTC Actions incident on 2026-11-29 sits outside every stall in
 the sample. The stalls are therefore not the recorded incident wearing a
 different hat, and a quiet status page does not make a stall a repository bug.
 
-The first two runs after the sample close with both shapes visible. Run
+Two runs from 2026-11-30, the day after the sample closes, show both
+shapes. Run
 `46491203921` (main, `d371861`, created 2026-11-30T19:04:30Z) held all ten
 jobs queued for 6 minutes 09 seconds, admitted eight of them in a 16-second
 batch at 19:10:39–19:10:55 and the two `macos-latest` legs about five minutes
@@ -203,7 +204,7 @@ after creation, with the same two annotations. The run ended `failure` at
 20:56:12 with eight legs green and no repository failure behind it. Section
 3.1 then reran the two cancelled legs: job records were created at 21:21:50,
 both had runner names at 21:21:54, and after 51 and 78 seconds of work the run
-went green at 21:23:13, which is `main`'s tip.
+went green at 21:23:13, which was `main`'s tip at the time.
 
 Both cancellations ended 15 minutes 03 seconds after creation, against the 8
 hours 32 minutes of `46551380087` and the sample's 201-minute worst case. The
@@ -262,9 +263,9 @@ and the wait still ends green. All ten jobs entered `queued` together at
 queued at 02:34:07, the fifteen-minute mark, so by section 1 this was a
 platform stall.
 
-The run then cleared by itself. The first runner was assigned at 02:39:30
-and the last leg was admitted five seconds later, 20 minutes 23 seconds
-after creation; every leg finished green and the run ended `success` on
+The run then cleared by itself. The first runner was assigned at 02:39:30,
+20 minutes 23 seconds after creation, and the last leg was admitted five
+seconds later; every leg finished green and the run ended `success` on
 attempt 1 at 02:42:05, 22 minutes 58 seconds end to end.
 
 What it settles is the case the two starts above leave open: a run that
@@ -302,6 +303,13 @@ section 6. Whether the consecutive-PR threshold now trips is a section 4
 counting question, one episode per PR, and section 6's issue follows from
 that count rather than from this record.
 
+That makes three stalls from this day, one per PR: `46794107944` on the merge
+of #45, `46797968344` on #46, and `46808275856` on #47, all three under the
+two hours in section 6. On the record as kept the count stands at three, which
+is section 6's first threshold, and the stalls fall on consecutive PRs, which
+is its third; the episodes are in the section 4 comments on those three PRs,
+and the issue section 6 asks for at either threshold is filed as #49.
+
 ## 3. Do not cancel, do not rerun, and do not push
 
 **A stalled run is left alone until it starts.** Cancelling it and rerunning,
@@ -323,13 +331,13 @@ Holding the branch until the run starts is the only behaviour that costs
 nothing: the commit is not lost, it is one `git push` away when a runner
 arrives.
 
-The failure is in this repository's own record. Three pushes to one docs branch
-(`663217a`, `1117924`, `77bc919`) left three queued runs at once, and none of
-them had started; two of the three grade heads that no longer exist, so they
-cannot turn the PR green whatever they report. Three runs are not three chances
-at a runner, they are three entries in the same queue, and the check the PR
-actually needs is the newest one — which then waits behind its own dead
-siblings.
+The failure is in this repository's own record. Three pushes to one docs
+branch (`663217a`, `1117924`, `77bc919`) left three queued runs at once, and
+none of them had started; two of the three grade heads that no longer exist,
+so they cannot turn the PR green whatever they report. Three runs are not
+three chances at a runner, they are three entries in the same queue, and the
+check the PR actually needs is the newest one — which then waits behind its
+own dead siblings.
 
 **The queue is served oldest-first.** The full history available here — 160
 runs of this workflow from 2026-11-23 to 2026-11-30, 1,543 admitted jobs —
@@ -361,8 +369,8 @@ branch or ref until a batch with refs of different ages says otherwise.
 
 The exception is a change the run would grade incorrectly: a broken build, a
 check failing for a reason the review found. Push it, and record the run it
-opens in the same comment (section 4) rather than pretending the branch did not
-move.
+opens in the same comment (section 4) rather than pretending the branch did
+not move.
 
 The rule, in one line: **if the run is stalled, wait; if it is not stalled, do
 not touch it, and do not push into the wait.** Every stalled run in the sample
@@ -419,9 +427,11 @@ no more:
     created <ISO-8601 timestamp>, classified stalled at <ISO-8601 timestamp>
     jobs started at <ISO-8601 timestamp> (waited <N> min)
 
-The last line is written when the run starts, in an edit to the same comment. A
-comment starts no run and changes no check, which is why it is the place for
-this and the PR body is not.
+The last line is written when the run starts, in an edit to the same comment.
+A comment starts no run and changes no check, which is why it is the place for
+this and the PR body is not. A section 3.1 rerun is folded into that same
+comment: its outcome goes on the last line, in the edit that closes the block,
+so the rerun and the wait it repaired read as one record rather than two.
 
 ### 4.1 Several runs on one PR
 
@@ -429,17 +439,18 @@ A PR can end up with more than one run waiting, by accident or because
 section 3's exception applied. Handle them in the one comment, not one comment
 each:
 
-- **one block per run, newest first**, each naming the head it grades. Two runs
-  of the same PR are one stall episode; section 6 counts episodes per PR, not
-  runs, or a single bad afternoon would read as three separate incidents;
-- **only the newest can turn the PR green.** A run for a superseded head grades
-  code nobody will merge, so it is recorded and then ignored — not waited on,
-  not cancelled (section 3), and never cited as the check that is outstanding;
+- **one block per run, newest first**, each naming the head it grades. Two
+  runs of the same PR are one stall episode; section 6 counts episodes per PR,
+  not runs, or a single bad afternoon would read as three separate incidents;
+- **only the newest can turn the PR green.** A run for a superseded head
+  grades code nobody will merge, so it is recorded and then ignored — not
+  waited on, not cancelled (section 3), and never cited as the check that is
+  outstanding;
 - **edit, do not repost.** The comment is the record of the episode; a second
   comment splits it into two logs that section 6 then has to add up by hand;
-- **collapse what is settled.** Past three runs, reduce the oldest blocks to one
-  line each — run URL, head, wait, `superseded` — and keep at most three full
-  blocks. The comment stays readable and the count stays intact.
+- **collapse what is settled.** Past three runs, reduce the oldest blocks to
+  one line each — run URL, head, wait, `superseded` — and keep at most three
+  full blocks. The comment stays readable and the count stays intact.
 
 The point is the count. Section 6 escalates on stalls per rolling week, and a
 stall that was never written down is a stall that cannot be counted; the next
@@ -487,10 +498,10 @@ prefers them:
    clear it.
 2. **Self-hosted runners for the Linux and Windows legs.** This takes eight of
    the ten jobs out of the hosted pool, which is the only structural fix, but
-   the two `macos-latest` legs stay hosted and stay exposed, so it is a partial
-   fix that adds runner maintenance. It is worth it only once the thresholds
-   trip repeatedly, and it must be decided as a matrix change, not a temporary
-   reroute.
+   the two `macos-latest` legs stay hosted and stay exposed, so it is a
+   partial fix that adds runner maintenance. It is worth it only once the
+   thresholds trip repeatedly, and it must be decided as a matrix change, not
+   a temporary reroute.
 3. **Fewer, larger jobs.** This reduces the number of admissions requested by
    a run; it does not shorten an admission once the run is behind the backlog,
    so it is hygiene, not a fix.
@@ -503,12 +514,12 @@ one, and this repository does not make that trade.
 ## 7. When the escalation changes nothing
 
 Section 6 escalates, and escalating does not move a queue. A PR can therefore
-reach a state this policy has so far been silent about: the issue is open, every
-rule in section 3 has been followed, and the merge is still blocked on required
-contexts no runner has produced. The policy calls that state **parked**: its
-section 4 comment lists the stalled runs, the escalation issue names the PR, and
-nothing has been pushed since the last run was recorded. Parking is recorded,
-not felt.
+reach a state this policy has so far been silent about: the issue is open,
+every rule in section 3 has been followed, and the merge is still blocked on
+required contexts no runner has produced. The policy calls that state
+**parked**: its section 4 comment lists the stalled runs, the escalation issue
+names the PR, and nothing has been pushed since the last run was recorded.
+Parking is recorded, not felt.
 
 **A parked PR may:**
 
@@ -528,17 +539,17 @@ not felt.
   contexts are the gate, and "the run is stuck" is not a failing to be waived
   past;
 - act on the queue at all. Section 3 names cancelling, rerunning and
-  retriggering by push; closing and reopening is the same act under a different
-  label;
+  retriggering by push; closing and reopening is the same act under a
+  different label;
 - shorten the matrix for itself: a protection change is a decision about every
   PR, which is what makes it reviewable.
 
 Parked is not a shelf. The escalation issue owns the decision, and until it is
-made the PR stays where it is rather than drifting into a quiet merge or a quiet
-abandonment. Two costs are worth naming: a parked code PR pays for its review
-again on the rebase, which is why section 3 binds hardest on the PRs that matter,
-and enough parked PRs means the protection setting — not the queue — is the
-broken part.
+made the PR stays where it is rather than drifting into a quiet merge or a
+quiet abandonment. Two costs are worth naming: a parked code PR pays for its
+review again on the rebase, which is why section 3 binds hardest on the PRs
+that matter, and enough parked PRs means the protection setting — not the
+queue — is the broken part.
 
 ## 8. What this policy does not cover
 
