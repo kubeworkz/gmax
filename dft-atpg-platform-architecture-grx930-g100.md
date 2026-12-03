@@ -1044,6 +1044,11 @@ Do not start with the top level. Select blocks by risk:
 
 ### 16.3 grx930 profile
 
+Intake status: **not ready to start.** The three blockers, their evidence
+and the order they clear in are recorded in
+the [grx930 readiness note](docs/specs/grx930-dft-atpg-readiness.md).
+The table below is unchanged: every `[INTAKE]` field is still unknown.
+
 | Field | Value | Status |
 |---|---|---|
 | Top module | TBD | [INTAKE] |
