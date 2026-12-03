@@ -310,6 +310,29 @@ is section 6's first threshold, and the stalls fall on consecutive PRs, which
 is its third; the episodes are in the section 4 comments on those three PRs,
 and the issue section 6 asks for at either threshold is filed as #49.
 
+Run `46971149686` (PR #50, `3576194`, created 2026-12-02T21:08:58Z) is the
+day's last wait and the only one this section records under a reported
+incident. All ten jobs were dispatched together at creation; the first
+runner was assigned to `windows-latest Debug` at 21:14:37Z, 5 minutes
+39 seconds in, and that leg finished at 21:15:49Z. The other nine were
+admitted in ones and twos from 21:28:52, and `macos-latest Debug` did not
+start until 22:09:04Z, 60 minutes 05 seconds after creation. It then ran
+53 seconds, and the run went green at 22:09:58Z: `success` on attempt 1,
+1 hour 01 minute end to end, nothing cancelled and no section 3.1 rerun.
+
+The incident is `121bhnw0ptrb`, open on the window the run waited in, so
+section 1's incident bullet applies: the incident is the answer for the
+six minutes before the first runner and for the hour on the macOS leg,
+and nothing here is a finding about the repository. Section 6 counts
+neither the run nor the episode. The comment below is the episode's one
+record, kept in the section 4 form and to the three lines that form
+allows; its last line carries the first admission, and the hour on the
+macOS leg is written above it rather than added as a fourth line.
+
+    stalled: https://github.com/kubeworkz/gmax/actions/runs/46971149686
+    created 2026-12-02T21:08:58Z, classified stalled at 2026-12-02T21:23:58Z
+    jobs started at 2026-12-02T21:14:37Z (waited 6 min)
+
 ## 3. Do not cancel, do not rerun, and do not push
 
 **A stalled run is left alone until it starts.** Cancelling it and rerunning,
