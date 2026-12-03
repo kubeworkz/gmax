@@ -455,7 +455,7 @@ green by moving the tip to obtain a fresh run. That is the empty-commit
 move of this section under another name, and it leaves the cancelled leg
 in the history as it was.
 
-## 4. Record the run when it is classified
+## 4. Record the run at the mark
 
 At the fifteen-minute mark, post one comment on the PR. Three lines per run,
 no more:
