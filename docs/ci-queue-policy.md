@@ -462,6 +462,12 @@ no more:
     created <ISO-8601 timestamp>, classified stalled at <ISO-8601 timestamp>
     jobs started at <ISO-8601 timestamp> (waited <N> min)
 
+The one exception is a run recorded under a reported incident that fails
+the section 1 test: its block keeps the three lines, but the first reads
+`recorded:` where the template puts `stalled:`, and the middle line
+carries the incident id where the classification would go, as the
+`46971149686` block in section 2 does.
+
 The last line is written when the run starts, in an edit to the same comment.
 A comment starts no run and changes no check, which is why it is the place for
 this and the PR body is not. A section 3.1 rerun is folded into that same
