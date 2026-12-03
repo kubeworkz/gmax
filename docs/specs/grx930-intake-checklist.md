@@ -38,10 +38,11 @@ refusal later.
 
 ### 2.1 Scope note, 2026-12-03: the chip direction is now Linux compatible
 
-Design has stated that grx930 boots Linux. That is a direction change, not
-a change to any deliverable above, and it enlarges TBD-01f rather than
-narrowing it: the boot path exercises the caches, the DDR PHY, the PLLs
-and the analog macros, so the X-source inventory now has to name those
+The stated direction for grx930 is now Linux compatible. That is a
+direction change, not a change to any deliverable above, and it enlarges
+TBD-01f rather than narrowing it: a Linux-capable boot path would be
+assumed to touch the caches, the DDR PHY, the PLLs and the analog
+macros, so the X-source inventory should be prepared to name those
 instances too. The same direction hardens three TBD-03 fields — 5 (clock
 plan), 9 (lockup and clock mixing) and 11 (power domains) — because each
 now describes clocks, crossings and supplies that must exist for Linux to
