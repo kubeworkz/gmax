@@ -25,10 +25,10 @@ environment.
 |---|---|---|---|---|
 | 1 | TetraMAX ATPG, qualified release | A named release we can freeze; it must be the release the P2 transition protocol's command order is validated against, because command spelling and option support vary between releases. We record the exact version string in the parity ledger and in decision record `D-TR-01`. | 1 concurrent seat, 24 months | M1 (version named), M4 (first run) |
 | 2 | Transition-delay (at-speed) feature | Separately licensed from base ATPG. The P2 transition protocol makes it an entry condition: without it the M9 baseline decision is blocked, and substituting a stuck-at run or published data is not permitted. | 1 seat, same term as item 1 | Before M9 |
-| 3 | Diagnosis capability | Needed for the P3 diagnosis confirmation attached to `D-DIAG-RESULT-01`: one run on a frozen netlist, scan map and failing pattern logs. We do not know from the documentation whether this is bundled with ATPG or a separate order line; please confirm part numbers. | Same seat if bundled | M8 (before M9 freeze) |
+| 3 | Diagnosis capability | Required at M9 to confirm the P3 target: one run on the frozen netlist, scan map and failing pattern logs, with the version, options and licence recorded. Section 6 of the benchmark document fixes two prerequisites, confirmed at M8 and recorded in `D-DIAG-01`: the run must accept failing-pattern logs we supply in STIL or WGL, not only patterns it generated itself, and it must export a machine-readable ranked suspect list carrying type and group information. Our own STIL output is the 1.1 subset. Whether both sit in the base ATPG seat or on a separate order line is not recorded in any document we hold; see section 5. | Same seat if bundled | M8 (before M9 freeze) |
 | 4 | Install host | Linux x86_64 parity host, installed under a fixed install root. Host class, thread count and memory limit are frozen in the baseline record, and the host must match the GMAX runtime host because the runtime criterion is a ratio measured on the same hardware with a warm cache. Licence server must be reachable from that host. | 1 host | M4 |
-| 5 | Library view support | The flow requires a TMAX-compiled library view (scan-cell and timing information), which is separate from the Liberty our engine reads. Please confirm the supported Liberty and SPF/STIL version ranges for the release in item 1. | n/a | M4 |
-| 6 | Evaluation access before purchase | The P2 protocol's command order is documented but has never been validated against an installed release. A short evaluation on the target host would let us validate the command sequence and the library compile before a purchase is committed. | 30 days, 1 host | Before the purchase decision |
+| 5 | Library view support | The freeze package requires both the Liberty libraries and the TMAX library view, with scan-cell and timing information, plus an SPF test protocol carrying the at-speed launch and capture waveforms. Our side reads a Liberty subset (`cell`, `pin`, `function`, `ff`, `latch`, `statetable`, `test_cell`), imports SPF to replay TMAX patterns, and writes the STIL 1.1 subset. The version ranges the release accepts are not recorded in any document we hold; see section 5. | n/a | M4 |
+| 6 | Evaluation access before purchase | The command skeleton in the P2 protocol has never been run against an installed release: Appendix B records no `tmax` or `tetramax` executable or install root on the build host, and protocol section 5.2 notes that command spelling and option support vary by release, so an unvalidated script is illustrative. An evaluation on the target host would settle the command order, the library read, the two diagnosis prerequisites and the transition-delay feature before a purchase is committed. The 30-day term is a commercial choice, not a recorded requirement. | 30 days, 1 host | Before the purchase decision |
 | 7 | Output retention confirmation | Legal confirmation that patterns, reports and `report_settings` produced by the tool may be stored in our repositories and CI artifacts and quoted in the parity ledger and release package. This is a TBD-11 input, not a tool feature. | n/a | M1 |
 
 Items 1–5 are the ask. Item 4 is the one most often left off a purchase order
@@ -56,7 +56,9 @@ TBD-08 is closed by evidence, not by a purchase order:
 
 - the exact version string and `report_settings` captured and recorded in
   `D-TR-01`;
-- the licence feature strings confirmed, including transition and diagnosis;
+- the licence feature strings confirmed, including transition and diagnosis,
+  and the two diagnosis prerequisites demonstrated: failing-pattern input in
+  STIL or WGL, and a machine-readable ranked suspect export;
 - `tmax` executes on the frozen host, and a common DRC passes on parity block
   P2-A with its SPF;
 - one 50 k-block stuck-at run completes and writes patterns and reports;
@@ -72,8 +74,12 @@ make a sequence work.
 
 - Is the transition-delay feature a separate part number, and is it included in
   an evaluation?
-- Is diagnosis included in the ATPG seat, or licensed separately?
-- Which Liberty, SPF and STIL versions does the release support?
+- Is diagnosis included in the ATPG seat, or licensed separately? It has to
+  cover failing-pattern input in STIL or WGL and a machine-readable ranked
+  suspect export carrying type and group information.
+- Which Liberty, SPF and STIL versions does the release support? Our side is a
+  Liberty subset, SPF import and a STIL 1.1 writer, so a supported range that
+  excludes any of those is a gap we need to know about before M4.
 - Is the licence node-locked, named-user or floating, and what does a second
   concurrent seat cost during the M9 baseline?
 - Are there capacity or block-size tiers above which a different licence
