@@ -12,8 +12,10 @@ against. It is listed in the plan's schedule-critical external inputs — the
 class that "cannot be recovered by working harder" — because a baseline is only
 valid on the exact inputs it ran on. A release obtained after the parity blocks
 move produces a comparison on a different netlist, which architecture 17.1
-rejects. Late access therefore does not delay ten gate criteria, it removes
-them.
+rejects. Late access therefore no longer removes ten gate criteria: since
+section 15.2 landed, eight of them keep an absolute restatement. It still
+costs the comparison in all ten, records G2.2 unmet, and leaves G4.5's
+comparison report absent with a signed limitation in its place.
 
 There is nothing to install today: Appendix B of the implementation plan records
 that no `tmax` or `tetramax` executable or install root exists on the build
