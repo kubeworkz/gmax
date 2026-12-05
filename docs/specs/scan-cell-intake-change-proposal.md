@@ -123,7 +123,7 @@ One pass, in the front end, before flatten:
 
 No gate criterion moves and no gate evidence changes: the pass grades
 nothing on its own. What moves is scope, and scope moves through change
-control: an architecture 7.1 sentence, then a plan revision (v0.13) with a
+control: an architecture 7.1 sentence, then a plan revision with a
 re-pinned baseline blob and a new hash row in section 15.1.
 
 P0 goes from 58/60 to 61/60, 102% of the phase's capacity line, which is
