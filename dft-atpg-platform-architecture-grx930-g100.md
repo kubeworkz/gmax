@@ -42,7 +42,7 @@ Delivery is deliberately narrow and vertical:
 3. **Phase 2:** production hardening on real blocks, multi-clock support, compression baseline, and measured parity against TetraMAX on the same netlist and fault list.
 4. **Phase 3+:** transition delay, diagnosis, full-chip scale, then learned heuristics in shadow mode.
 
-The first production-quality milestone is **full-scan stuck-at ATPG with zero DRC escapes and pattern counts within 10% of TMAX**. Everything else is sequenced behind that.
+The first production-quality milestone is **full-scan stuck-at ATPG with zero DRC escapes and pattern counts within 10% of TMAX** — the ratio holding once a baseline exists, with the absolute coverage and runtime targets of 2.3 standing in the meantime (14.3.1). Everything else is sequenced behind that.
 
 ### Key architectural decisions
 
@@ -86,11 +86,15 @@ Memory BIST and boundary scan insertion sit outside v1 but are no longer open-en
 
 ### 2.3 Success metrics
 
+Three metrics below are stated against TMAX. Where no baseline exists they
+follow the plan's 15.2 restatement, and the cells carry the part that
+survives.
+
 | Metric | Phase 1 gate | Production target |
 |---|---|---|
-| Stuck-at coverage (testable faults) | ≥ 95% on bring-up block | ≥ 99.5%, within 0.5 pt of TMAX |
-| Pattern count vs. TMAX | measured, no gate | ≤ 1.10× on same constraints |
-| ATPG runtime vs. TMAX | ≤ 5× | ≤ 1.5×, then ≤ 1.0× |
+| Stuck-at coverage (testable faults) | ≥ 95% on bring-up block | ≥ 99.5%, within 0.5 pt of TMAX; ≥ 99.5% with its denominator stated if there is no baseline |
+| Pattern count vs. TMAX | measured, no gate | ≤ 1.10× on same constraints; recorded unmet if there is no baseline |
+| ATPG runtime vs. TMAX | ≤ 5× | ≤ 1.5×, then ≤ 1.0×; inside the 15.1 budgets if there is no baseline |
 | DRC false negatives on golden set | 0 | 0 |
 | DRC false positives | < 5% of rules fired | < 1% |
 | Pattern replay in gate-level sim | 100% match | 100% match |
@@ -914,14 +918,61 @@ Run both tools. Compare:
 | Dimension | Comparison | Acceptance |
 |---|---|---|
 | Fault states | Per-fault detected/untestable/aborted | Every difference explained; no false untestable |
-| Logic coverage | Testable coverage over 9.1's fault sites, SRAM arrays excluded under `MEMORY_ARRAY`, on the identical netlist and fault list | Within 0.5 pt |
+| Logic coverage | Testable coverage over 9.1's fault sites, SRAM arrays excluded under `MEMORY_ARRAY`, on the identical netlist and fault list | Within 0.5 pt, or without TBD-08 the absolute target with its denominator (14.3.1) |
 | Memory coverage | Detected ÷ injected memory faults per macro class, by March signature through the BIST collar | Not compared to TMAX; target fixed with the BIST phase |
-| Pattern count | Same fault list, same constraints | ≤ 1.10× TMAX |
-| Runtime | Same hardware, warm cache | ≤ 1.5× initially, ≤ 1.0× target |
+| Pattern count | Same fault list, same constraints | ≤ 1.10× TMAX, or recorded unmet without TBD-08 (14.3.1) |
+| Runtime | Same hardware, warm cache | ≤ 1.5× initially, ≤ 1.0× target, or the 15.1 budgets without TBD-08 (14.3.1) |
 | Pattern replay | Our STIL in gate-level sim | 100% detection match |
 | DRC | Rule-by-rule on golden netlists | No false negatives; false positives triaged |
 
 The first parity run will expose differences in fault counting, X handling, and default constraints. Document each difference in a parity ledger with an owner and a resolution. A raw coverage number without the ledger is not evidence. The two coverage pools are never summed: TMAX carries no sites for SRAM internals, so a pooled figure has a denominator on only one side and makes the 0.5 pt claim unverifiable rather than harder to meet.
+
+### 14.3.1 Parity without a commercial baseline
+
+TBD-08 supplies the licensed release every comparison above is made against.
+If that release is not obtained the protocol does not degrade gracefully:
+of 14.3's seven dimensions — six groups here, replay and DRC sharing one —
+three lose their reference, one its meaning, two are unaffected.
+The plan's Appendix B already records no `tmax` or `tetramax` executable or
+install root on the build host, so this is the program's present state, not a
+contingency. Until a release exists, 14.3 is read as follows.
+
+The inputs are fixed by the P2 protocol's freeze package: netlist, Liberty
+libraries and the TMAX library view, SDC, the SPF test protocol, scan
+configuration, fault list and machine. A restatement does not relax the
+freeze. Everything we control is still frozen and hashed; the rows only a
+release can supply — library view, version, licence feature, non-default
+options — are recorded absent, which is why these dimensions lose their
+reference rather than their procedure.
+
+- **Fault states.** Per-fault accounting, solver metadata and the re-proven
+  audit sample stand. "Every difference explained" has nothing external to
+  compare against, so it becomes a reconciliation between the two engines and
+  the independent fault simulator. That is a weaker claim and the reports say
+  so rather than saying "parity".
+- **Logic coverage.** The absolute targets stand on their own; the 0.5 pt band
+  does not. A figure is reported with its denominator, fault-list hash and
+  reason-code counts, and is never described as parity.
+- **Memory coverage.** Unaffected. It was never compared to TMAX.
+- **Pattern count.** No substitute exists. A pattern count has no absolute
+  scale, and a budget derived from the 1.10× target without the baseline it
+  was taken against is an assertion, not a measurement. The criterion is
+  recorded as unmet rather than restated.
+- **Runtime.** The absolute budgets in 15.1 stand and replace the ratio. They
+  were sized for this comparison, so this is the least damaged dimension.
+- **Pattern replay and DRC.** Unaffected. Both compare against simulation and
+  against golden netlists.
+
+The comparison report is a deliverable rather than a threshold and cannot be
+waived: 16.5 requires one, so without a baseline the release package carries a
+known limitation signed by the program manager in its place. G2.2 and G4.5 are
+the two criteria that cannot be rescued; the rest are restated in the plan at
+15.2, where G3.3 records the benchmark's two confirmation prerequisites —
+failing-pattern input in STIL or WGL, and a machine-readable ranked suspect
+export — as unconfirmed in `D-DIAG-01`. Neither of the two losses is waived:
+G2.2 is recorded unmet and the report declared absent. The transition target
+in 20.1 needs a TMAX run to confirm, so the plan fixes it at P2 close from the
+P2 stuck-at result on the same blocks and records it in `D-TR-01` before P3.
 
 ### 14.4 Formal and structural checks
 
@@ -1081,10 +1132,10 @@ The table below is unchanged: every `[INTAKE]` field is still unknown.
 
 - Full flow runs unattended from a clean checkout with one command.
 - DRC is clean or every waiver is documented and unexpired.
-- Testable stuck-at coverage meets the block target and is within 0.5 pt of TMAX on the parity blocks.
-- Pattern count is within 1.10× TMAX; runtime is within the agreed budget.
+- Testable stuck-at coverage meets the block target and is within 0.5 pt of TMAX on the parity blocks. Without TBD-08 the block target stands, the band is dropped, and the figure is not described as parity (14.3.1).
+- Pattern count is within 1.10× TMAX; runtime is within the 15.1 budgets. Without TBD-08 the pattern-count criterion is recorded unmet, not restated, and runtime stays on those same budgets.
 - Patterns replay in gate-level simulation and are accepted by the ATE simulator.
-- A TMAX comparison report exists for at least three representative blocks, with a parity ledger for every coverage or pattern-count difference.
+- A TMAX comparison report exists for at least three representative blocks, with a parity ledger for every coverage or pattern-count difference. Without TBD-08 the release package carries a known limitation, signed by the program manager, stating that no commercial baseline was established.
 - The run manifest reproduces the exact pattern set from the recorded inputs and seed.
 
 ### 16.6 Responsibilities
@@ -1107,7 +1158,7 @@ The table below is unchanged: every `[INTAKE]` field is still unknown.
 |---|---|---|---|
 | **P0 — Foundation** | Months 0–2 | Repo, build, design DB, Liberty/Verilog import, fault list, PODEM, SAT smoke test, scalar + bit-parallel simulation, CLI, CI | 100% coverage on ISCAS'85 c432/c499; SAT smoke test passes; deterministic hashes; no sanitizer failures |
 | **P1 — Vertical slice** | Months 3–5 | Scan replacement, stitching, DRC engine, full-scan stuck-at, STIL writer, G100 50 k-gate block | ≥ 95% testable coverage; DRC clean/waived; patterns replay in gate-level sim |
-| **P2 — Production stuck-at** | Months 6–9 | Multi-clock capture, compression baseline, TMAX parity on at least three blocks, 1 M-gate subsystem | ≥ 99.5% testable coverage; pattern count ≤ 1.10× TMAX; runtime ≤ 1.5× |
+| **P2 — Production stuck-at** | Months 6–9 | Multi-clock capture, compression baseline, parity on at least three blocks against TMAX or a frozen benchmark ledger, 1 M-gate subsystem | ≥ 99.5% testable coverage; pattern count ≤ 1.10× TMAX; runtime ≤ 1.5×. Without TBD-08: coverage ≥ 99.5% with its denominator, runtime inside the 15.1 budgets, pattern count recorded unmet (plan 15.2) |
 | **P3 — Transition and diagnosis** | Months 10–15 | LOC/LOS transition ATPG, two-timeframe model, chain diagnosis, physical-aware stitching | Transition coverage and diagnosis accuracy meet the M9 targets in section 20.1 |
 | **P4 — Scale and AI** | Months 16–24 | Full-chip runs, second chip, learned heuristics in shadow mode, ATE correlation | Program production sign-off (v1 plus P3–P4) on grx930 and G100 |
 
@@ -1150,7 +1201,7 @@ The build case rests on more than license cost: control of the flow, ability to 
 | M0 | Month 0 | Team staffed, repo, decision on build-vs-buy |
 | M1 | Month 2 | ISCAS'85 stuck-at ATPG and simulation from CLI |
 | M2 | Month 5 | G100 50 k-gate block: insert, DRC, ATPG, STIL, replay |
-| M3 | Month 9 | TMAX parity report on at least three blocks; 1 M-gate subsystem |
+| M3 | Month 9 | Parity on at least three blocks, against TMAX or the benchmark ledger of 15.2; 1 M-gate subsystem |
 | M4 | Month 15 | Transition ATPG and diagnosis demo |
 | M5 | Month 24 | Program production sign-off package for grx930 and G100 (v1 plus P3–P4) |
 
@@ -1163,7 +1214,7 @@ The build case rests on more than license cost: control of the flow, ability to 
 | X handling is harder than expected | High | High | Inventory X sources early; bound at source; conservative masks; coverage accounting separates masked from untestable | Aborted faults > 10%; mask overhead > 20% |
 | Multi-clock capture semantics | High | High | Start single-clock; formalize capture procedures with DFT; DRC rules for domain crossings | DFT003/DFT019 spikes; replay mismatches |
 | SAT blowup on hard faults | Medium | High | Per-fault budgets; structural fallback; solver portfolio; prove untestability only when solver says UNSAT | A few faults dominate runtime |
-| Pattern count misses parity | Medium | High | Invest in compaction early; compression baseline at P2; run TMAX diff from first block | Pattern count > 1.2× TMAX at P1 |
+| Pattern count misses parity | Medium | High | Invest in compaction early; compression baseline at P2; run TMAX diff from first block, or, without TBD-08, keep the ledger internal and treat the criterion as unmet (14.3.1) | Pattern count > 1.2× TMAX at P1 once a baseline exists; without one there is no early warning |
 | Scan DRC escapes | Medium | High | Mutation tests per rule; golden netlists; independent review of waivers | Silicon failure traced to unscanned cell |
 | Library scan-cell gaps | Medium | Medium | Audit libraries at intake; manual models for exotic cells; flag unsupported cells | Missing `test_cell`; function mismatch |
 | Netlist handoff delays | High | Medium | Freeze dates; mock netlists; import blocks as they land | Profile fields still TBD at M1 |
@@ -1308,8 +1359,8 @@ Semantic versioning for the tool; independent schema versions for `.dfdb`, fault
 | TMAX version and scripts | DFT | M1 | Current production version | Freeze for parity runs |
 | Physical-aware stitching | DFT | M6 | Wirelength-aware ordering | Phase 3, after logical flow is stable |
 | Transition/diagnosis scope | Architecture | M9 | LOC/LOS; path delay; chain diagnosis | LOC/LOS + chain diagnosis first |
-| Transition coverage target | DFT + Architecture | M9 | ≥85% testable; ≥90% testable; TMAX parity | ≥90% testable transition coverage, within 1.0 pt of TMAX; confirm at M9 against a TMAX transition run on the parity blocks |
-| Diagnosis accuracy target | DFT + Architecture | M9 | Top-1 exact ≥70%; top-5 ≥90%; TMAX parity | True site in the top 5 suspects for ≥90% of injected stuck-at/transition failures, with top-1 exact ≥70%; confirm against TMAX diagnosis at M9 |
+| Transition coverage target | DFT + Architecture | M9 | ≥85% testable; ≥90% testable; TMAX parity | ≥90% testable transition coverage, within 1.0 pt of TMAX; confirm at M9 against a TMAX transition run on the parity blocks, or, without TBD-08, fix the target at P2 close from the P2 stuck-at result and record it in `D-TR-01`, per 14.3.1 and the plan's 15.2 |
+| Diagnosis accuracy target | DFT + Architecture | M9 | Top-1 exact ≥70%; top-5 ≥90%; TMAX parity | True site in the top 5 suspects for ≥90% of injected stuck-at/transition failures, with top-1 exact ≥70%; confirm against TMAX diagnosis at M9, or, without TBD-08, record the confirmation absent in `D-DIAG-01` and apply the plan's 15.2 restatement |
 | UPF/power-aware ATPG | Architecture | M9 | Out of scope for the 24-month program; evaluate after P4; include | Out of scope for the 24-month program |
 | AI pilot | Tools/ML | M12 | Difficulty classifier; backtrace ranking | Difficulty classifier in shadow mode |
 | Export control / legal | Legal | M0 | Internal use; external distribution | Review before any external sharing |

@@ -1,10 +1,10 @@
 # Implementation Plan — DFT/ATPG Platform (grx930 & G100)
 
-**Status:** Draft v0.12 for review — supersedes v0.11, which aligned architecture 7.3 with the ADR-012 behaviour that already shipped.
-**Date:** 2026-12-01
-**Revision:** v0.12, 2026-12-01 — Added a pointer in architecture 16.3 to `docs/specs/grx930-dft-atpg-readiness.md`, a position note on the three blockers that stop grx930 DFT/ATPG from starting and the order they have to clear in. Re-pinned the baseline blob and recomputed the plan hash. No scope, package, gate, effort or capacity figure changed.
+**Status:** Draft v0.13 for review — supersedes v0.12, which pointed architecture 16.3 at the grx930 readiness record.
+**Date:** 2026-12-04
+**Revision:** v0.13, 2026-12-04 — Restated the ten TMAX-relative gate criteria for the case where TBD-08 is not met, in new section 15.2, and named G2.2 and G4.5 as the two that cannot be rescued. Amended the "No TMAX license or version at M1" event row to point at that section instead of restating two gates. Section 10's ten TMAX-relative rows and section 13's sentence and TBD-08 row now carry the same restatement, section 8.5's post-insertion rows say how they yield to 15.2, and Appendix B's row names both G3.2 and the restated criteria. The exit gates in sections 5, 6 and 11's milestone, section 10's 16.5 mapping, and architecture 2.3 and its phase table now point at 15.2 instead of quoting a baseline. Three claims in 14.3.1 and 15.2 that summarised other sections imprecisely — the number of damaged dimensions, the reach of the G4.5 limitation, and the diagnosis-strata policy — are reworded to match them. The work packages that name a TMAX run state in their rows what they deliver without it, and architecture 20.1's transition and diagnosis target rows carry the same conditional. The comparison-table acceptances in 14.3, the M9-frozen transition-corpus note, the 1.2× early-warning claims and the G1.7 note now carry it too. G4.5's evidence cell admits the signed limitation in place of the compared-block list, and 14.3.1 counts 14.3's seven dimensions rather than six. Section 13's note names the six packages the TBD-08 row does not block. Section 8.5's post-insertion rows now credit the harness to WP-204, which builds it, rather than WP-205, which runs it. Section 8.5's closing note now says the memory split leaves G4.1 and G3.1 alone instead of calling them unchanged, 15.2 names its two absent rows by their cells, and architecture 17.4's M3 milestone matches section 11's ledger alternative. Re-pinned the baseline blob and recomputed the plan hash. Gate count, phases and effort are unchanged, but the P2 gate loses its external anchor, so this is a scope-affecting revision rather than an editorial one.
 **Owner:** Architect / tech lead (plan), DFT lead (gates), PM (tracking).
-**Baseline:** `dft-atpg-platform-architecture-grx930-g100.md` at blob `5e4636321f2aa5ce2d61532f5001590f6ea5f50d`, the grx930 readiness-pointer revision, landed in the same commit as plan v0.12.
+**Baseline:** `dft-atpg-platform-architecture-grx930-g100.md` at blob `d69e7e06963fb7523ff8a3ea6408ac62b24ee5ff`, the TBD-08 restatement revision, landed in the same commit as plan v0.13.
 **Companion documents:** `transition-parity-protocol-p2.md` (P2 transition protocol, M9 pattern baseline), `diagnosis-benchmark-p3.md` (`D-DIAG-01` / `D-DIAG-RESULT-01`).
 
 ---
@@ -117,7 +117,7 @@ Each overlap is a start date, not a second cost: the early work is drawn from th
 
 | # | Overlap | Why it is worth the risk |
 |---|---|---|
-| 1 | Parity harness (WP-204) starts at M4, inside P1 | The first TMAX diff must not be blocked by tooling at M6. The architecture flags pattern count > 1.2× at P1 as an early warning; that warning is only observable if the harness exists. |
+| 1 | Parity harness (WP-204) starts at M4, inside P1 | The first TMAX diff must not be blocked by tooling at M6. The architecture flags pattern count > 1.2× at P1 as an early warning; that warning is only observable if the harness exists, and without TBD-08 it waits for the first baseline instead of appearing at P1 (15.2). |
 | 2 | DRC rules filed as 20 tracker issues at M1, each with its mutation test (architecture 20.2 item 8) | WP-103 then implements against existing tests instead of inventing all 20 at once. Mutation scaffolding lands incrementally. |
 | 3 | Compression decision (TBD-05) pulled to M3, not M6 | The chain-count and chain-length targets differ once compression is on. Deciding at M3 avoids re-stitching at P2. |
 | 4 | Diagnosis corpus plumbing (WP-310) starts at M8 | `D-DIAG-01` is an **M9** deliverable even though P3 begins at M10. The record must be frozen before P3 ATPG starts; it cannot be produced after the fact. |
@@ -186,7 +186,7 @@ These are not engineering work and cannot be recovered by working harder: **G100
 - WP-111 is the only package that may re-point to a public block. The gate then moves to rung 4 of the benchmark ladder, and the M2 demo is labelled as such.
 - **Why FAN and WGL were moved out of P1.** The FAN package's entry condition is measured PODEM backtracking on a real block (architecture 9.4), and the only real block in P1 is WP-111, the last package — it was sequenced before its own measurement. The WGL writer was also mis-placed: architecture 21 lists WGL as a P2 capability and G1.5 requires only STIL. Both are now P2 packages, WP-214 and WP-215.
 - WP-111 is VER-led: end-to-end bring-up is integration verification; DFT owns the profile, the scan map and the DRC waivers.
-- **G1.7's TMAX run is a DFT activity, not a tool package.** TBD-08 provides the frozen TMAX version and scripts at M4; DFT executes the 50 k-block run and the results are recorded in the ledger that WP-204 opens. WP-205 industrialises the same flow across three blocks in P2.
+- **G1.7's TMAX run is a DFT activity, not a tool package.** TBD-08 provides the frozen TMAX version and scripts at M4; DFT executes the 50 k-block run and the results are recorded in the ledger that WP-204 opens. Without TBD-08 the run is in-house only and G1.7 is graded on 15.2's restatement. WP-205 industrialises the same flow across three blocks in P2.
 - **G1.5's vendor-simulator run needs the ATE liaison before the roster has one.** ATE joins at 0.5 FTE in P2; for the P1 STIL acceptance the liaison is engaged on call-off for the simulator session, which is days rather than engineer-weeks and is not costed as a package.
 - **G1.2 blocks on expired waivers at P1.** WP-103 checks expiry when a waiver is loaded, so an expired waiver fails the report instead of waiting for a reviewer to notice it. WP-208 industrialises the workflow in P2 and WP-415 audits the accumulated set at G4. The check costs 1 ew; the local swap pass moves from WP-102 to WP-311, where wirelength data exists and the optimisation belongs. DFT lands at 40/39 (103%), and the six-rule contingency in Appendix C remains the release valve if the phase runs over.
 
@@ -194,7 +194,7 @@ These are not engineering work and cannot be recovered by working harder: **G100
 
 ## 5. Phase 2 — Production stuck-at (M6–M9)
 
-**Architecture exit gate:** ≥ 99.5% testable coverage; pattern count ≤ 1.10× TMAX; runtime ≤ 1.5×; 1 M-gate subsystem; parity on at least three blocks. **Expanded gate:** G2.1–G2.10. **Demo:** M3.
+**Architecture exit gate:** ≥ 99.5% testable coverage; pattern count ≤ 1.10× TMAX; runtime ≤ 1.5×; 1 M-gate subsystem; parity on at least three blocks. Without TBD-08 the phase exits on the 15.2 restatement: ≥ 99.5% coverage with its denominator, runtime inside architecture 15.1's budgets, and the three-block benchmark ledger in place of parity, with pattern count recorded unmet. **Expanded gate:** G2.1–G2.10. **Demo:** M3.
 
 | ID | Work package | Deliverables | ew | Depends on | Owner |
 |---|---|---|---|---|---|
@@ -202,12 +202,12 @@ These are not engineering work and cannot be recovered by working harder: **G100
 | WP-202 | Compression baseline | Illinois scan first, then XOR decompressor/compactor; network configuration ingestion so a licensed compressor can be described rather than replaced; chain-balancing targets | 26 | WP-102 | DFT |
 | WP-203 | Compression-aware ATPG | GF(2) decompressor constraints in search and SAT, compactor observability and aliasing-aware detection claims, mask controller in the IR | 15 | WP-202, WP-109 | ARCH |
 | WP-204 | Parity harness and ledger | Per-fault state comparison and comparison reporting (VER, 7 ew); frozen-input hashing, ledger schema with owner and resolution, and coverage/pattern/runtime diff-report generation (ATPG, 4 ew) | 11 | WP-106 | VER + ATPG (7 + 4) |
-| WP-205 | Parity runs and triage | Three blocks against TMAX, compared-block list with profile hashes, one ledger entry per difference, fault-count and X-handling reconciliation, no unexplained delta, audit sample of UNTESTABLE faults re-proven and reported | 19 | WP-204, WP-111 | VER |
+| WP-205 | Parity runs and triage | Three blocks against TMAX, compared-block list with profile hashes, one ledger entry per difference, fault-count and X-handling reconciliation, no unexplained delta, audit sample of UNTESTABLE faults re-proven and reported; without TBD-08 the three blocks are graded against the independent fault simulator and the previous frozen baseline, in the benchmark ledger of 15.2 | 19 | WP-204, WP-111 | VER |
 | WP-206 | 1 M-gate scale | SoA tuning, memory profile against the ≤ 16/32 GB targets, checkpoint/restart, stage-level timing, 32-thread determinism at scale | 17 | WP-205 | ATPG |
 | WP-207 | Pattern-count reduction | Set-cover ILP on a reduced universe, merge runtime cap, X-fill for compressibility | 10 | WP-105 | ATPG |
 | WP-208 | DRC golden set | Golden netlists annotated with expected rule fires, false-positive triage, waiver workflow (creation, extension, audit trail), golden set pinned in CI with expected-firing hashes; expired waivers already fail WP-103's load check, so none of that is re-implemented here | 7 | WP-103 | VER |
 | WP-209 | X-source handling | Inventory ingestion, bounding at source, mask cost per unit of fault coverage, masked-vs-untestable accounting in every report | 10 | WP-201 | DFT |
-| WP-210 | TMAX script migration | Tcl aliases on the migration layer, per-command mapping table, explicit errors for unsupported commands | 8 | WP-010 | FE |
+| WP-210 | TMAX script migration | Tcl aliases on the migration layer, per-command mapping table, explicit errors for unsupported commands; without TBD-08 the aliases are written against the documented command set and no live session confirms them, which is recorded as a limitation of the migration layer | 8 | WP-010 | FE |
 | WP-211 | Vendor ATE format writer | Second writer after the platform is frozen and the vendor simulator loop; closure of every syntax/semantic warning moves to WP-313 | 9 | WP-106, TBD-04 | ATE |
 | WP-212 | Performance regression CI | Google Benchmark microbenchmarks, whole-flow benchmarks, 10% regression gate, JSON trend | 6 | WP-206 | FE |
 | WP-213 | PPSFP mode | Pattern-parallel 64/word simulation, agreement test against parallel-fault, sampling use | 6 | WP-009 | ATPG |
@@ -227,7 +227,7 @@ These are not engineering work and cannot be recovered by working harder: **G100
 
 ## 6. Phase 3 — Transition and diagnosis (M10–M15)
 
-**Architecture exit gate:** transition coverage and diagnosis accuracy meet the M9 targets in section 20.1 — transition ≥ 90% testable within 1.0 pt of TMAX; diagnosis top-5 ≥ 90%, top-1 exact ≥ 70%. **Expanded gate:** G3.1–G3.6. **Demo:** M4.
+**Architecture exit gate:** transition coverage and diagnosis accuracy meet the M9 targets in section 20.1 — transition ≥ 90% testable within 1.0 pt of TMAX; diagnosis top-5 ≥ 90%, top-1 exact ≥ 70%. Without TBD-08 the transition half is graded against the P2-close target recorded in `D-TR-01` and the diagnosis half drops the TMAX confirmation, both per 15.2. **Expanded gate:** G3.1–G3.6. **Demo:** M4.
 
 | ID | Work package | Deliverables | ew | Depends on | Owner |
 |---|---|---|---|---|---|
@@ -236,13 +236,13 @@ These are not engineering work and cannot be recovered by working harder: **G100
 | WP-303 | Transition ATPG | Structural two-frame search, SAT two-frame closure, per-fault budgets, branch DRC executed before `add_faults` | 18 | WP-302 | ATPG |
 | WP-304 | Protocol conformance | Command-order validation against `transition-parity-protocol-p2.md`, procedure checks, protocol regression set | 8 | WP-303 | DFT |
 | WP-305 | Transition compaction | Pair-compatible merge, X-fill under pair constraints, re-grade | 8 | WP-303 | ATPG |
-| WP-306 | M9 transition baseline and parity | TMAX transition run on the three P2 parity blocks, frozen pattern package, in-house vs TMAX delta per block | 14 | WP-303 | VER |
+| WP-306 | M9 transition baseline and parity | TMAX transition run on the three P2 parity blocks, frozen pattern package, in-house vs TMAX delta per block; without TBD-08 an in-house run graded against the `D-TR-01` target fixed at P2 close | 14 | WP-303 | VER |
 | WP-307 | Transition at scale | 1 M-gate transition run, runtime and memory, abort triage | 10 | WP-306, WP-206 | ATPG |
 | WP-308 | Chain diagnosis engine | Effect-cause chain analysis, failing-signature matching, bit/segment localization, typed suspects per the benchmark schema | 20 | WP-306 | ATPG |
 | WP-309 | Diagnosis benchmark harness | Injection per `diagnosis-benchmark-p3.md`, canonicalization, equivalence groups, competition ranking, scoring with Wilson intervals | 14 | WP-308 | VER |
 | WP-310 | Decision and result records | `D-DIAG-01` at M9; `D-DIAG-RESULT-01` at the P3 gate; report tooling that checks corpus SHA and mode inheritance | 6 | WP-309 | ARCH |
 | WP-311 | Physical-aware stitching | DEF/LEF ingest, wirelength-aware ordering including the local swap pass deferred from WP-102, measured improvement with no DRC regression | 15 | WP-208 | DFT |
-| WP-312 | M9/P3 evidence pack | Transition model docs, corpora and hashes, parity ledger, TMAX diagnosis baseline, sign-offs | 10 | WP-306, WP-310 | PM |
+| WP-312 | M9/P3 evidence pack | Transition model docs, corpora and hashes, parity ledger, the TMAX diagnosis baseline or, without TBD-08, the `D-DIAG-01` record that none was established, sign-offs | 10 | WP-306, WP-310 | PM |
 | WP-313 | P2 sustaining | Block support, parity re-runs, defects arriving from P2 usage, replay mismatch localization deferred from WP-107, ATE writer warning closure deferred from WP-211; charge split 6 ATPG / 12 DFT / 13 VER / 2 ATE | 33 | G2 | ATPG + DFT + VER + ATE |
 | WP-314 | Classifier feature pipeline | Feature schema from the DB and run statistics, labelled dataset from P2/P3 runs, design-level split to prevent leakage | 8 | WP-205, WP-306 | ML |
 
@@ -250,7 +250,7 @@ These are not engineering work and cannot be recovered by working harder: **G100
 
 **Notes**
 
-- WP-306 and G3.1 use the **M9-frozen TMAX transition pattern baseline**, not patterns generated after the fact. The corpus definition is fixed in `diagnosis-benchmark-p3.md` section 3.1 and must not be replaced by a P3-era corpus.
+- WP-306 and G3.1 use the **M9-frozen transition corpus**, not patterns generated after the fact. The corpus definition is fixed in `diagnosis-benchmark-p3.md` section 3.1 and must not be replaced by a P3-era corpus; without TBD-08 the corpus is the in-house frozen set and G3.1's target is the `D-TR-01` value fixed at P2 close.
 - The transition protocol's TMAX command-order validation is still open: no TMAX installation has been found on the current environment. It is a **G3.2 prerequisite**, not something P3 can discover late. If TMAX access is unavailable, WP-304 runs against the protocol's expected command order and the gate carries an explicit "not validated against an installed release" limitation.
 - WP-310 is deliberately small and deliberately not an implementation package. `D-DIAG-01` records the evaluation mode and TMAX baseline at M9; `D-DIAG-RESULT-01` records the P3 scores against the same corpus. The mode is inherited, never reselected, and a corpus SHA mismatch blocks scoring. The record schemas already exist in the companion doc; this package builds the plumbing, not the policy.
 - Under `PER_STRATUM` or `DEFAULT`, cell and chain are separate gates. A cell-only pass does not satisfy G3.3, and a pooled number does not rescue a failing stratum.
@@ -264,7 +264,7 @@ These are not engineering work and cannot be recovered by working harder: **G100
 | ID | Work package | Deliverables | ew | Depends on | Owner |
 |---|---|---|---|---|---|
 | WP-401 | Full-chip runs | grx930 and G100 top level, 64-thread runs, runtime and memory within the architecture 15.1 budgets; domain partitioning fallback above 32 GB, checkpoint/restart at 10 M gates, abort triage on both chips | 36 | G3 | ATPG |
-| WP-402 | Runtime to parity | 64-thread profiling, hot-path work, SAT call reduction, ≤ 1.0× TMAX target | 24 | WP-401 | ATPG |
+| WP-402 | Runtime to parity | 64-thread profiling, hot-path work, SAT call reduction, ≤ 1.0× TMAX target, or the 15.1 full-chip budget without TBD-08 (15.2) | 24 | WP-401 | ATPG |
 | WP-403 | Second chip profile | Profile, intake audit, bring-up, library-gap closure, and the 16.5 acceptance evidence for that chip | 28 | WP-401 | DFT |
 | WP-404 | Fault difficulty classifier | Training pipeline, model registry with hashes, ONNX inference; features and dataset come from WP-314 | 6 | WP-314 | ML |
 | WP-405 | Shadow mode and promotion | Shadow runs across three blocks or one chip, promotion gate with held-out designs, fallback byte-equality, drift and fallback-rate monitoring | 12 | WP-404 | ML |
@@ -275,7 +275,7 @@ These are not engineering work and cannot be recovered by working harder: **G100
 | WP-410 | Advanced diagnosis | Multiplets, bridging signature extensions, resolution reporting | 12 | WP-308 | ATPG |
 | WP-411 | Release engineering | Packaging, offline install, schema-version matrix, operator docs. Produces the release candidate and its installable artifact; does not run the acceptance ladder or sign the release | 10 | WP-401 | FE |
 | WP-412 | Sustaining | Customer block support, defect fixes, parity maintenance, regression triage; charge split 30 ATPG / 20 VER / 10 DFT | 60 | G3 | ATPG + VER + DFT |
-| WP-413 | Full-chip TMAX parity | Parity runs at 10 M-gate scale on both chips, ≥ 3 representative blocks per chip, per-chip comparison report and closed ledger; fault counting and X handling re-reconciled at full chip | 32 | WP-401, WP-204 | VER |
+| WP-413 | Full-chip TMAX parity | Parity runs at 10 M-gate scale on both chips, ≥ 3 representative blocks per chip, per-chip comparison report and closed ledger; fault counting and X handling re-reconciled at full chip. Without TBD-08 there is no comparison report, and this is where the package's signed limitation is prepared | 32 | WP-401, WP-204 | VER |
 | WP-414 | Release qualification | Qualification of the WP-411 candidate: full benchmark ladder, ATE format validation, unattended clean-checkout run, manifest reproduction of the pattern set, signed release report (PM). A defect found here returns to WP-411 for a new candidate | 28 | WP-401, WP-211, WP-411 | VER |
 | WP-415 | Full-chip DRC and waiver audit | Full-chip DRC on both tops, waiver audit with expiry, scan-map sign-off for each chip | 16 | WP-401 | DFT |
 
@@ -396,21 +396,21 @@ The collar count is the one figure the plan does not have yet: 1–1.5 k gates p
 
 **Why the two pools are never summed.** Take the illustration at face value: 99.5% of 2.03 M logic and 95% of 3.15 M memory is 5.01 M of 5.18 M — **96.8%**, a number worse than either input and descriptive of neither. Reverse the March figure to 99% and the pooled result is **99.2%**: inside G2.1's 0.5 pt band, passing, while 31 k memory faults are unreported as memory faults. Pooling is not conservative or aggressive; it is uninterpretable in both directions, and it destroys the TMAX comparison because TMAX supplies a denominator for only one of the two pools.
 
-**The netlist-identity problem is the sharper one.** 17.1 accepts a coverage comparison only when both tools ran the same netlist, fault list, constraints, chain count and options. The three P2 parity blocks are graded pre-insertion. Inserting collars changes the netlist hash and adds 2–3% to the denominator, so a post-insertion GMAX run compared with a pre-insertion TMAX run is not a 0.5 pt comparison — it is two unrelated numbers that happen to sit near each other. The phase takes the first reading: both tools re-run on the post-insertion netlist for one block, reusing the WP-205 harness, which is why WP-516 carries that re-run in its VER share. If it overruns, WP-516 and the phase total move by the overrun; the requirement is not dropped.
+**The netlist-identity problem is the sharper one.** 17.1 accepts a coverage comparison only when both tools ran the same netlist, fault list, constraints, chain count and options. The three P2 parity blocks are graded pre-insertion. Inserting collars changes the netlist hash and adds 2–3% to the denominator, so a post-insertion GMAX run compared with a pre-insertion TMAX run is not a 0.5 pt comparison — it is two unrelated numbers that happen to sit near each other. The phase takes the first reading: both tools re-run on the post-insertion netlist for one block, reusing the WP-204 harness, which is why WP-516 carries that re-run in its VER share. If it overruns, WP-516 and the phase total move by the overrun; the requirement is not dropped.
 
-**Gate wording this phase inherits.** G2.1 and G2.4 are restated below for any run whose netlist contains BIST collars. That cannot happen before WP-512, so the M9 P2 gate keeps the current wording in section 10 and the restated rows bind the post-insertion parity re-run in WP-516. The architecture revision makes the split explicit in 14.3, which is why the restatement is now a consequence rather than a proposal.
+**Gate wording this phase inherits.** G2.1 and G2.4 are restated below for any run whose netlist contains BIST collars. That cannot happen before WP-512, so the M9 P2 gate is graded against section 10's wording as it applies while TBD-08 holds, and the rows below bind the post-insertion parity re-run in WP-516. They are a restatement for netlist identity, not for a missing baseline: where TBD-08 is not met, both rows below shed their comparison clause under 15.2, G2.1 keeping the absolute threshold with its denominator, hashes and reason-code counts, and G2.4's ledger becoming a benchmark ledger. The architecture revision makes the split explicit in 14.3, which is why the restatement is now a consequence rather than a proposal.
 
 *G2.1, as written:* `Testable coverage | ≥ 99.5% and within 0.5 pt of TMAX | coverage + ledger | VER`
 
-*G2.1, restated:* `Logic testable coverage | On the post-insertion netlist, over architecture 9.1's fault sites with collar and BIST-controller logic included: ≥ 99.5%, and within 0.5 pt of TMAX on the identical netlist, fault list, constraints, chain count and options, both hashes recorded. SRAM array internals are excluded under reason code MEMORY_ARRAY and the excluded count is reported. Memory faults never enter this denominator; a pooled figure satisfies this criterion at no value. | coverage report stating denominator count, netlist hash and fault-list hash; ledger; comparison report naming the shared netlist | VER`
+*G2.1, restated for the post-insertion netlist:* `Logic testable coverage | On the post-insertion netlist, over architecture 9.1's fault sites with collar and BIST-controller logic included: ≥ 99.5%, and within 0.5 pt of TMAX on the identical netlist, fault list, constraints, chain count and options, both hashes recorded. SRAM array internals are excluded under reason code MEMORY_ARRAY and the excluded count is reported. Memory faults never enter this denominator; a pooled figure satisfies this criterion at no value. | coverage report stating denominator count, netlist hash and fault-list hash; ledger; comparison report naming the shared netlist | VER`
 
 *G2.4, as written:* `Parity coverage | ≥ 3 blocks, every difference closed in the ledger | ledger + compared-block list with profile hashes | ARCH`
 
-*G2.4, restated:* `Parity coverage | ≥ 3 blocks, every difference closed in the ledger; the compared-block list records each block's netlist hash with inserted collars counted, and a block is not counted twice under two netlists | ledger + compared-block list with profile and netlist hashes | ARCH`
+*G2.4, restated for the post-insertion netlist:* `Parity coverage | ≥ 3 blocks, every difference closed in the ledger; the compared-block list records each block's netlist hash with inserted collars counted, and a block is not counted twice under two netlists | ledger + compared-block list with profile and netlist hashes | ARCH`
 
 Memory coverage is deliberately not a G2 criterion and gets no M9 threshold. It is reported beside G2.1 from the moment arrays leave `BLACKBOX` — its own column, its own denominator, blank where no BIST exists — and it is gated at G5.4, on injected faults per macro class, against a target fixed at the architecture revision. A figure with no threshold is still worth printing: it is the only thing that would reveal a collar that is present but testing nothing.
 
-G4.1 is unchanged, because this phase follows M24. G3.1's transition pool gains the same collar sites at roughly a third of the stuck-at increment after collapse, inside its 1.0 pt band, so its threshold does not move.
+G4.1 is unaffected by this split, because this phase follows M24. G3.1's transition pool gains the same collar sites at roughly a third of the stuck-at increment after collapse, inside its 1.0 pt band, so the split does not move its threshold either. Both criteria still take 15.2's restatement where there is no baseline; what this section leaves alone is how they treat memory.
 
 ### 8.6 Risks
 
@@ -466,6 +466,11 @@ ADRs 009–011 (SAT, pattern IR, threading) are P0 deliverables. Every later pac
 ---
 
 ## 10. Gate criteria and evidence
+
+Criterion text below is the version that applies while TBD-08 holds. Ten
+criteria are stated relative to TMAX; when there is no baseline, section
+15.2's restated wording governs and those ten rows carry it in short form, so
+a gate pack quoted from this table cannot contradict that section.
 
 ### G0 — M2 (Foundation)
 
@@ -525,21 +530,21 @@ current netlist. CI runs it in the pinned-Yosys gate job with
 | G1.4 | Replay | 100% detection match | 2.3, 14.4 | `reports/replay.json` | VER |
 | G1.5 | STIL | Round-trip structural equality; vendor simulator free of unresolved warnings | 12.2, 12.5 | round-trip + vendor log | FE |
 | G1.6 | Determinism | 1 vs N threads identical | 14.6 | hash test log | FE |
-| G1.7 | TMAX comparison | Pattern count measured against TMAX with no gate; ATPG runtime ≤ 5× TMAX | 2.3 P1 gate | TMAX run log + pattern-count comparison, entered in the parity ledger when WP-204 opens it | VER |
+| G1.7 | TMAX comparison | Pattern count measured against TMAX with no gate; ATPG runtime ≤ 5× TMAX. Without TBD-08: pattern count reported with no comparison, runtime against architecture 15.1's absolute budget (15.2) | 2.3 P1 gate | TMAX run log + pattern-count comparison, entered in the parity ledger when WP-204 opens it | VER |
 | G1.8 | Parser fuzz smoke | No crash and no unbounded growth in the Verilog, Liberty and STIL readers | 7.5, 14.6 nightly | fuzz run log | FE |
 
 ### G2 — M9 (Production stuck-at)
 
 | # | Criterion | Threshold | Source | Evidence | Owner |
 |---|---|---|---|---|---|
-| G2.1 | Testable coverage | ≥ 99.5% and within 0.5 pt of TMAX | 2.3 production, 17.1 | coverage + ledger | VER |
-| G2.2 | Pattern count | ≤ 1.10× TMAX on identical constraints | 2.3, 17.1 | parity report | VER |
-| G2.3 | Runtime | ≤ 1.5× TMAX, same hardware, warm cache | 2.3, 17.1 | parity report | VER |
-| G2.4 | Parity coverage | ≥ 3 blocks, every difference closed in the ledger | 14.3, 16.5 | ledger + compared-block list with profile hashes | ARCH |
+| G2.1 | Testable coverage | ≥ 99.5% and within 0.5 pt of TMAX. Without TBD-08: ≥ 99.5% with denominator, fault-list hash and reason-code counts stated, and no band (15.2) | 2.3 production, 17.1 | coverage + ledger | VER |
+| G2.2 | Pattern count | ≤ 1.10× TMAX on identical constraints. Without TBD-08: no restatement — recorded unmet (15.2) | 2.3, 17.1 | parity report | VER |
+| G2.3 | Runtime | ≤ 1.5× TMAX, same hardware, warm cache. Without TBD-08: runtime inside architecture 15.1's absolute budgets, on the frozen host class and thread count (15.2) | 2.3, 17.1 | parity report | VER |
+| G2.4 | Parity coverage | ≥ 3 blocks, every difference closed in the ledger. Without TBD-08: every difference against the independent fault simulator and the previous frozen baseline, closed in a benchmark ledger (15.2) | 14.3, 16.5 | ledger + compared-block list with profile hashes | ARCH |
 | G2.5 | Scale | 1 M-gate subsystem inside memory and time budget | 15.1 | `reports/perf.json` | ATPG |
 | G2.6 | Multi-clock | Grouped capture replays; sequential capture scanned-or-masked | 9.7 | replay + DRC report | DFT |
 | G2.7 | Exit codes and CI | Codes 0–5 honoured; commit/nightly/weekly gates blocking | 19.3, 14.6 | CI config + run log | FE |
-| G2.8 | Untestable integrity | Every `UNTESTABLE` carries solver metadata, an audit sample is re-proven, and every fault-state difference against TMAX is explained — no false untestable | 9.1, 14.3 | audit report + fault-state ledger | ATPG |
+| G2.8 | Untestable integrity | Every `UNTESTABLE` carries solver metadata, an audit sample is re-proven, and every fault-state difference against TMAX is explained — no false untestable. Without TBD-08: the third clause becomes a cross-check between the two engines and the independent fault simulator (15.2) | 9.1, 14.3 | audit report + fault-state ledger | ATPG |
 | G2.9 | DRC at scale | Clean or waived on all parity blocks; no expired waivers; false positives < 1% of rules fired | 2.3 production, 8.3 | DRC report | DFT |
 | G2.10 | Compression baseline | Illinois then XOR network implemented and measured (ratio, coverage delta, mask overhead); or a written waiver, approved by the architecture owner and recorded in the P2 gate pack, recording the uncompressed fallback and its pattern-count cost | 11.3, 17.1 P2 deliverables | compression report, or waiver with its approval record | DFT |
 
@@ -547,9 +552,9 @@ current netlist. CI runs it in the pinned-Yosys gate job with
 
 | # | Criterion | Threshold | Source | Evidence | Owner |
 |---|---|---|---|---|---|
-| G3.1 | Transition coverage | ≥ 90% testable, within 1.0 pt of TMAX, on the three P2 parity blocks | 20.1, 17.1 P3 | transition parity report + compared-block list with profile hashes | VER |
+| G3.1 | Transition coverage | ≥ 90% testable, within 1.0 pt of TMAX, on the three P2 parity blocks. Without TBD-08: ≥ 90% testable on the three P2 blocks against a target fixed at P2 close and recorded in `D-TR-01` (15.2) | 20.1, 17.1 P3 | transition parity report + compared-block list with profile hashes | VER |
 | G3.2 | Transition parity | Ledger closed per difference; command order validated against the P2 protocol | 14.3, `transition-parity-protocol-p2.md` | ledger + conformance log | DFT |
-| G3.3 | Diagnosis accuracy | `D-DIAG-01` approved and frozen, or `DEFAULT` recorded as the applied mode; `D-DIAG-RESULT-01` complete with the TMAX confirmation attached; mode and thresholds inherited; corpus SHA matches; top-1 ≥ 70%, top-5 ≥ 90%; no underpowered required stratum | 20.1, `diagnosis-benchmark-p3.md` sections 2.1, 7, 8 | result record + scoring worksheet | ARCH |
+| G3.3 | Diagnosis accuracy | `D-DIAG-01` approved and frozen, or `DEFAULT` recorded as the applied mode; `D-DIAG-RESULT-01` complete with the TMAX confirmation attached; mode and thresholds inherited; corpus SHA matches; top-1 ≥ 70%, top-5 ≥ 90%; no underpowered required stratum. Without TBD-08: thresholds and corpus rules unchanged, plus a second independent audit of the corpus; the confirmation is absent, with the benchmark's two prerequisites recorded unconfirmed in `D-DIAG-01` (15.2) | 20.1, `diagnosis-benchmark-p3.md` sections 2.1, 6, 7, 8 | result record + scoring worksheet | ARCH |
 | G3.4 | Diagnosis resolution | Group-size, segment-length, suspect-count, confusion-matrix, undetected and discarded counts reported | `diagnosis-benchmark-p3.md` 5.3, 8 | result record B.5 attachments | VER |
 | G3.5 | Physical-aware stitching | Measured wirelength improvement, no DRC regression | 8.2, 20.1 | stitching report | DFT |
 | G3.6 | N/A handling | Every N/A stratum listed with a reason, excluded from the denominator, never scored as a pass | `diagnosis-benchmark-p3.md` 2, 8 | decision record A.4 | DFT |
@@ -558,26 +563,26 @@ current netlist. CI runs it in the pinned-Yosys gate job with
 
 | # | Criterion | Threshold | Evidence | Owner |
 |---|---|---|---|---|
-| G4.1 | Full chip | Testable coverage ≥ 99.5% and within 0.5 pt of TMAX; pattern count ≤ 1.10× TMAX; runtime and memory within architecture 15.1 budgets; DRC clean or every waiver documented and unexpired — on both chips | full-chip report, WP-413 parity report and ledger, WP-415 DRC report and waiver audit | ATPG + DFT |
+| G4.1 | Full chip | Testable coverage ≥ 99.5% and within 0.5 pt of TMAX; pattern count ≤ 1.10× TMAX; runtime and memory within architecture 15.1 budgets; DRC clean or every waiver documented and unexpired — on both chips. Without TBD-08: coverage ≥ 99.5%, runtime and memory inside 15.1, DRC clean or waived, on both chips; pattern count inherits G2.2 (15.2) | full-chip report, WP-413 parity report and ledger, WP-415 DRC report and waiver audit | ATPG + DFT |
 | G4.2 | Silicon correlation | ATE run, failure mapped to chain/net, patterns re-issued; loop closed at least once | correlation report | ATE |
 | G4.3 | Second chip | Supported to the same acceptance criteria (16.5) | chip sign-off, WP-415 DRC and waiver audit | DFT |
 | G4.4 | AI guardrails | Shadow evidence recorded; disabling the model restores the baseline byte-identically | promotion report + fallback test | ML |
-| G4.5 | Release package | Coverage/DRC/pattern manifest, parity ledger, known limitations, schema versions; a TMAX comparison report on at least three representative blocks per chip, with a ledger entry for every coverage or pattern-count difference | WP-414 qualification report citing the WP-411 artifact hash, with the compared-block list and profile hashes | PM |
+| G4.5 | Release package | Coverage/DRC/pattern manifest, parity ledger, known limitations, schema versions; a TMAX comparison report on at least three representative blocks per chip, with a ledger entry for every coverage or pattern-count difference. Without TBD-08: no report, and the package carries a known limitation signed by the program manager (15.2) | WP-414 qualification report citing the WP-411 artifact hash, with the compared-block list and profile hashes, or, without TBD-08, the signed limitation that replaces it | PM |
 | G4.6 | Reproducibility and handoff | The flow runs unattended from a clean checkout with one command; the run manifest reproduces the exact pattern set from the recorded inputs and seed; patterns replay in gate-level simulation and are accepted by the ATE simulator without unresolved warnings | WP-414 qualification report, replay log, vendor simulator log | VER |
 
-Every item in architecture 16.5 maps to a criterion; nothing is gated only by a package's deliverables.
+Every item in architecture 16.5 maps to a criterion; nothing is gated only by a package's deliverables. Three items are themselves stated against TMAX, so the mapping carries the 15.2 restatement in its cell rather than in a further column.
 
 | 16.5 acceptance item | G4 |
 |---|---|
 | Unattended clean-checkout run, one command | G4.6 |
 | DRC clean or every waiver documented and unexpired | G4.1 (both tops), G4.3 (second chip) |
-| Testable coverage target, within 0.5 pt of TMAX | G4.1 |
-| Pattern count ≤ 1.10× TMAX, runtime within budget | G4.1 |
+| Testable coverage target, within 0.5 pt of TMAX | G4.1 (band dropped without TBD-08, 15.2) |
+| Pattern count ≤ 1.10× TMAX, runtime within budget | G4.1 (pattern count unmet without TBD-08, 15.2) |
 | Replay in gate-level simulation, ATE simulator acceptance | G4.6 |
-| TMAX comparison report on ≥ 3 blocks, with parity ledger | G4.5 |
+| TMAX comparison report on ≥ 3 blocks, with parity ledger | G4.5 (signed limitation without TBD-08, 15.2) |
 | Run manifest reproduces the exact pattern set | G4.6 |
 
-WP-415 produces the DRC evidence for both tops; G4.5 packages the report without restating the threshold. G4.2 (silicon correlation, architecture 14.5) and G4.4 (AI guardrails, 13.4) sit outside 16.5 by design.
+WP-415 produces the DRC evidence for both tops; G4.5 packages the report — or, without TBD-08, the signed limitation — without restating the threshold. G4.2 (silicon correlation, architecture 14.5) and G4.4 (AI guardrails, 13.4) sit outside 16.5 by design.
 
 ### G5 — M33 (Boundary scan and memory BIST)
 
@@ -603,7 +608,7 @@ G5.4 is deliberately the only threshold the phase sets for memory, and it is mea
 | M0 | Month 0 | Team staffed, repo, build-vs-buy decided | decision record TBD-09 |
 | M1 | Month 2 | ISCAS'85 stuck-at ATPG and simulation from CLI, twice, identical | G0 pack |
 | M2 | Month 5 | 50 k block: insert, DRC, ATPG, STIL, replay | G1 pack |
-| M3 | Month 9 | TMAX parity on ≥ 3 blocks; 1 M-gate subsystem | G2 pack |
+| M3 | Month 9 | Parity on ≥ 3 blocks, against TMAX or the benchmark ledger of 15.2; 1 M-gate subsystem | G2 pack |
 | M4 | Month 15 | Transition ATPG and diagnosis demo against M9 targets | G3 pack |
 | M5 | Month 24 | Program production sign-off package for grx930 and G100 | G4 pack |
 | M6 | Month 33 | BSDL and BIST modes accepted by the board and ATE teams | G5 pack |
@@ -670,7 +675,7 @@ No cell exceeds 110%. The tightest are P3's ATPG at 108%, and P1's DFT, P4's VER
 | Scan spec (chains, clocks, SE) | TBD-03 | DFT | M1 | WP-101, WP-102 |
 | Test clock and capture procedure | TBD-06 | DFT | M1 | WP-201, G2.6 |
 | ATE platform and pin map | TBD-04 | ATE | M1 | WP-211, WP-409 |
-| TMAX version, license, scripts | TBD-08 | DFT | M1 (runs at M4) | WP-204, WP-205, G2.1–G2.4 |
+| TMAX version, license, scripts | TBD-08 | DFT | M1 (runs at M4) | WP-204, G1.7, G2.1–G2.4, G2.8, G3.1, G3.2, G3.3, G4.1, G4.5 |
 | Compression IP decision | TBD-05 | DFT + tools | M3 | WP-202, chain target selection |
 | X-source inventory and policy | TBD-07 | DFT | M2 | WP-209 |
 | DEF/LEF physical data | TBD-12 | Design | M13 | WP-311 |
@@ -679,7 +684,12 @@ No cell exceeds 110%. The tightest are P3's ATPG at 108%, and P1's DFT, P4's VER
 | SRAM redundancy and eFuse spec | TBD-15 | Design | M25 | WP-514, G5.5 |
 | Board/interconnect model | TBD-16 | Board + ATE | M25 | WP-504, G5.2 |
 
-Two of these deserve executive attention rather than engineering attention: **TBD-09** decides whether the plan runs at all — and, for Phase 5, whether it is a 142 ew phase or a 14 ew package (8.7) — and **TBD-08** decides whether the P2 gate is measurable. Without TMAX, G2.2 and G2.3 cannot be evaluated as written (section 15).
+Six packages name a TMAX run or target but state a fallback in their
+rows, so the TBD-08 Blocks cell names only WP-204 among packages:
+WP-205, WP-210, WP-306, WP-312, WP-402 and WP-413 each say what they
+deliver without the license.
+
+Two of the items above deserve executive attention rather than engineering attention: **TBD-09** decides whether the plan runs at all — and, for Phase 5, whether it is a 142 ew phase or a 14 ew package (8.7) — and **TBD-08** decides whether the P2 gate is measurable. Without TMAX, ten criteria cannot be evaluated as written, and G2.2 and G4.5 cannot be rescued at all (section 15.2).
 
 ---
 
@@ -710,6 +720,7 @@ The plan's baseline is the architecture blob recorded at the top of this documen
 
 | Rev | Date | What moved | Plan hash |
 |---|---|---|---|
+| v0.13 | 2026-12-04 | Restated the ten TMAX-relative gate criteria for the case where TBD-08 is not met, in new section 15.2, and named G2.2 and G4.5 as the two that cannot be rescued. The "No TMAX license or version at M1" event row now points at that section instead of restating two gates. Section 10's ten TMAX-relative rows and section 13's sentence and TBD-08 row now carry the same restatement, section 8.5's post-insertion rows say how they yield to 15.2, and Appendix B's row names both G3.2 and the restated criteria. The exit gates in sections 5, 6 and 11's milestone, section 10's 16.5 mapping, and architecture 2.3 and its phase table now point at 15.2 instead of quoting a baseline. Three claims in 14.3.1 and 15.2 that summarised other sections imprecisely — the number of damaged dimensions, the reach of the G4.5 limitation, and the diagnosis-strata policy — are reworded to match them. The work packages that name a TMAX run state in their rows what they deliver without it, and architecture 20.1's transition and diagnosis target rows carry the same conditional. The comparison-table acceptances in 14.3, the M9-frozen transition-corpus note, the 1.2× early-warning claims and the G1.7 note now carry it too. G4.5's evidence cell admits the signed limitation in place of the compared-block list, and 14.3.1 counts 14.3's seven dimensions rather than six. Section 13's note names the six packages the TBD-08 row does not block. Section 8.5's post-insertion rows now credit the harness to WP-204, which builds it, rather than WP-205, which runs it. Section 8.5's closing note now says the memory split leaves G4.1 and G3.1 alone instead of calling them unchanged, 15.2 names its two absent rows by their cells, and architecture 17.4's M3 milestone matches section 11's ledger alternative. Re-pinned the baseline blob and recomputed the plan hash. Gate count, phases and effort are unchanged, but the P2 gate loses its external anchor, so this is a scope-affecting revision rather than an editorial one. | `sha256:0ffe19ad52c6fb82cc436915d63faaa6d5b7d6351a3cf62bd2a6deb04550eb5b` |
 | v0.12 | 2026-12-01 | Pointed architecture 16.3 at the new `docs/specs/grx930-dft-atpg-readiness.md`, which records the three blockers that stop grx930 DFT/ATPG from starting and the order they clear in: TBD-01/TBD-02 intake, WP-101 unauthorized with G0-D04 open, and no scan-cell path from Verilog or `--scan-map`. Re-pinned the baseline blob and recomputed the plan hash. No scope, package, gate, effort or capacity figure changed. | `sha256:4ea36c936f36c8e4714bb8567c154b279c5d430f0ee370edcab154d7e7614356` |
 | v0.11 | 2026-11-25 | Aligned architecture 7.3 with the ADR-012 behaviour that already shipped: the engine no longer only stores case analysis — a complete set on top-level input ports is applied as a hard pin value in PODEM and the SAT miter, and the coverage report lists `case_analysis` in its enforced set. Re-pinned the baseline blob and recomputed the plan hash. No scope, package, gate, effort or capacity figure changed. | `sha256:c3783d0c62527341bd18f4323cdbcb054d415d93630d5eb8739ef341ee13a800` |
 | v0.10 | 2026-11-25 | Aligned the last two statements that still made the G100 bring-up block (TBD-10) a WP-101-stage condition: section 16 now says WP-111's G100 bring-up starts late when the block profile is not frozen, with section 14's benchmark-rung fallback, instead of "P1 starts late"; and architecture Appendix C records TBD-10 as blocking P1 bring-up (WP-111) and G1 instead of "P1", matching section 13. Re-pinned the baseline blob and recomputed the plan hash. No scope, package, gate, effort or capacity figure changed. | `sha256:1c86d3f7c89f7da257b2251410740ea9cfd908e94e06dfd1baeac09369f7fc51` |
@@ -743,13 +754,55 @@ Engineering waivers inside a run are not plan changes: the DRC waivers under G1.
 | Event | Effect | Residual risk |
 |---|---|---|
 | **Buy decision at M0** (license TMAX, build thin automation) | Plan collapses to WP-001..WP-010 subset + WP-204 + WP-210, roughly 40 ew over two quarters. P1–P4 are cancelled. | None to the schedule; the strategic gap in architecture 17.3 moves to the vendor. |
-| **No TMAX license or version at M1** | G2.2 and G2.3 are restated as absolute targets (≥ 99.5% coverage; an absolute pattern budget per block; runtime against an internal baseline). The parity ledger becomes a benchmark ledger. | "≤ 1.10× TMAX" becomes unverifiable and is recorded as a gate waiver approved by the architecture owner in the P2 gate pack. |
+| **No TMAX license or version at M1** | The ten TMAX-relative criteria are restated per 15.2. G1.7, G2.1, G2.3, G2.4, G2.8, G3.1, G3.3 and G4.1 keep an absolute half and drop the comparison; G2.2 and G4.5 have no restatement, so G2.2 is recorded unmet and G4.5's report is declared absent. The parity ledger becomes a benchmark ledger. | "≤ 1.10× TMAX" is unverifiable, and G4.5's comparison report cannot be produced at all. Neither is waived: the P2 and G4 packs record the first as unmet and the second as an absent deliverable, and the program manager signs the G4.5 limitation. |
 | **Bring-up block slips ≥ 6 weeks** | P1 runs on benchmark rungs 4–5; G1 is met on a public block; P2 cannot start because parity needs a real block. | Schedule moves with intake, not with effort. |
 | **Transition/diagnosis scope cut** | Stop after P2: v1 ships at M9. Keep WP-301..WP-306 archived for a later phase. | The architecture's 24-month program becomes a 9-month v1 plus a deferred phase. |
 
 The 8–12 engineer-year maturity gap in architecture 17.3 is out of scope. Closing it requires a new plan, not a longer P4.
 
 ---
+
+### 15.2 Gates restated without a TMAX baseline
+
+This is the whole of the reword. No gate is added, dropped or moved, no phase
+changes, and no effort figure moves. Ten criteria reference TMAX: eight keep a
+restatement, and two do not. A gate whose entry restates a criterion is not
+waived; it is met against that entry, and its report names which column it was
+met against. The two rows whose Restated entry reads **None** or **No
+report**; both are recorded unmet and declared absent, as their cells say, and
+neither is a waiver.
+
+Appendix B already records that no `tmax` or `tetramax` executable or install
+root exists on the build host, so this is the program as it stands rather than
+a contingency. Restating a criterion does not relax the freeze either: the P2
+protocol's freeze package still fixes the netlist, the Liberty libraries, the
+SDC, the SPF test protocol, the scan configuration, the fault list and the
+machine, and only the rows a release alone can supply — the TMAX library
+view, version, licence feature and non-default options — are recorded
+absent.
+
+| Gate | As written | Restated | What it no longer proves |
+|---|---|---|---|
+| **G1.7** | Pattern count against TMAX, ungated; runtime ≤ 5× TMAX | The 50 k-block run stands; pattern count is reported with no comparison, and runtime is measured against architecture 15.1's absolute budget | The > 1.2× early warning that overlap 1 exists to make observable, so pattern-count trouble is first seen in P2 |
+| **G2.1** | ≥ 99.5% and within 0.5 pt of TMAX | ≥ 99.5% testable coverage with denominator, fault-list hash and reason-code counts stated; no band | That "testable" means what it means elsewhere: a false-untestable engine inflates its own numerator and passes |
+| **G2.2** | ≤ 1.10× TMAX on identical constraints | **None. Recorded unmet.** | Everything. A pattern count has no absolute scale, so no restatement of it measures anything |
+| **G2.3** | ≤ 1.5× TMAX, same hardware, warm cache | Runtime inside architecture 15.1's absolute budgets, on the frozen host class and thread count | Competitiveness: inside a self-set budget is not within 1.5× of the commercial tool |
+| **G2.4** | ≥ 3 blocks, every difference closed in the ledger | ≥ 3 blocks; every difference against the independent fault simulator and the previous frozen baseline closed in a benchmark ledger | The reconciliation that fault counting and X handling only expose when two independent implementations disagree |
+| **G2.8** | Solver metadata, re-proven audit sample, every fault-state difference against TMAX explained, no false untestable | The first two clauses unchanged; the third becomes a cross-check between the two engines and the independent fault simulator | An external check on false UNTESTABLEs, which is the failure mode that makes G2.1's absolute half a fiction |
+| **G3.1** | ≥ 90% testable, within 1.0 pt of TMAX, on the three P2 blocks | ≥ 90% testable on the three P2 blocks against a target fixed at P2 close from the P2 stuck-at result on the same blocks and recorded in `D-TR-01` before P3 starts | The band, and the M9-frozen baseline that keeps the target from being chosen after the results are known. The replacement is a policy choice fixed before P3, not a corroborated one |
+| **G3.3** | top-1 ≥ 70%, top-5 ≥ 90%, corpus SHA, TMAX confirmation attached | The thresholds and corpus rules unchanged, plus a second independent audit of the corpus; the TMAX confirmation is absent, and the benchmark's two prerequisites — failing-pattern input in STIL or WGL and a machine-readable ranked suspect export — are recorded in `D-DIAG-01` as unconfirmed; a stratum that cannot be scored is marked unavailable with its reason in `diagnosis-benchmark-p3.md` A.4, and the corpus is not re-cut (6) | Corroboration from a second diagnosis implementation. The weakest loss: scoring against a known-injected-fault corpus is already self-checking |
+| **G4.1** | Coverage ≥ 99.5% and within 0.5 pt; patterns ≤ 1.10×; runtime and memory inside 15.1, on both chips | Coverage ≥ 99.5%, runtime and memory inside 15.1, DRC clean or waived, on both chips | Both relative halves. Pattern count for the G2.2 reason, so the G4 pack inherits that unmet criterion |
+| **G4.5** | Release package includes a TMAX comparison report on ≥ 3 blocks per chip with a ledger entry per difference | **No report.** The package carries a known limitation, signed by the program manager, stating that no commercial baseline was established | The deliverable itself. It is a document, not a threshold, so it cannot be waived, only declared absent |
+
+Approval follows section 15. The architecture owner approves each restated
+criterion into that phase's gate pack: P1 for G1.7, P2 for G2.1, G2.3, G2.4
+and G2.8, P3 for G3.1 and G3.3, and G4 for G4.1. The program manager signs the
+G4.5 limitation. G2.2 is the one criterion of the ten with no entry to meet:
+it is recorded unmet and is not approved into a pack, and G4.1, the only
+other criterion that reaches the G4 pack, carries that status with it. G3.2
+is absent from this table on purpose: section 6 already permits its "not
+validated against an installed release" limitation, so it needs no
+restatement, though section 13 lists it among the gates TBD-08 affects.
 
 ## 16. First 30 days
 
@@ -825,7 +878,7 @@ Memory BIST and boundary scan have left this appendix. They are Phase 5 (section
 
 | Item | Why it is open | Owner | Needed by |
 |---|---|---|---|
-| TMAX availability on the build environment | No `tmax`/`tetramax` executable or install root found; blocks G3.2 validation | DFT | M4 |
+| TMAX availability on the build environment | No `tmax`/`tetramax` executable or install root found; blocks G3.2 validation and the ten criteria addressed in 15.2 | DFT | M4 |
 | Compression network to validate WP-203 | Depends on TBD-05 and whether a licensed compressor is in use | DFT + tools | M3 |
 | Whether D-CHAIN-BR is qualified | `D-DIAG-01` decides at M9; affects WP-309 corpus and G3.3 denominators | DFT + Architecture | M8 |
 | Vendor ATE format details | TBD-04 unresolved; WP-211 cannot start without it | ATE | M6 |
