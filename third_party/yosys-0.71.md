@@ -17,7 +17,7 @@ in this repository.
 | Archive size | 18,847,330 bytes |
 | Embedded archive commit | `5628c13240f670b97aaaca3d47940c4afb8ff572` |
 | Source tree | `dfda54af5d9bb47de818337d24e0f770c9456a29` |
-| License | ISC (copyright notice in `licenses/Yosys-ISC.txt`) |
+| License | ISC (copyright notice in `third_party/licenses/Yosys-ISC.txt`) |
 | Role | Verilog elaboration and JSON export, subprocess only (ADR-002) |
 
 The release asset is built from merge commit `5628c132…`; its tree is
@@ -95,19 +95,29 @@ Bundled components present in the archive (clearance and exact linked set are
 part of the review):
 
 - Yosys — ISC;
-- ABC — MIT-style (vendored but **not built** by this pin);
+- ABC — permissive UC Berkeley notice, not the MIT text (vendored under
+  `abc/` but **not built** by this pin). `abc/copyright.txt` grants use "without
+  written agreement and without license or royalty fees", provided that "the
+  above copyright notice and the following two paragraphs appear in all copies
+  of this software";
 - Slang — MIT (vendored but **not built**);
-- SymFPU — dual GPL-3.0/BSD-3-Clause; **not linked** by this pin, so no GPL
-  election is needed;
+- SymFPU — dual GPL-3.0/BSD-3-Clause (`LICENSE`, `LICENSE-BSD`,
+  `LICENSE-GPL3`); **compiled and linked** by this pin. Yosys builds
+  `passes/cmds/symfpu.cc` against the `libs/symfpu` headers, that object is in
+  the link set, and the binary carries the `SymFPU` name, so the election is
+  live;
 - fmt — MIT (Yosys CMake configured `{fmt} 12.2.1`); linked as `libfmt.a`;
 - bigint — public domain; sha1 — public domain; json11 — MIT; minisat — MIT;
 - ezSAT and SubCircuit are Yosys-authored and have no separate license file;
   confirm they are covered by the Yosys ISC notice.
 
-The observed link line for this build pulls object code from `libs/bigint`,
-`libs/ezsat`, `libs/json11`, `libs/minisat`, `libs/sha1` and
-`libs/subcircuit`, and links `libfmt.a`; the techlibs are Yosys's own. ABC,
-Slang, SymFPU and FST are not linked because they were disabled or are unused.
+The build collects the objects of `libs/bigint`, `libs/ezsat`, `libs/json11`,
+`libs/minisat`, `libs/sha1`, `libs/subcircuit` and `passes/cmds/symfpu.cc` into
+`CMakeFiles/yosys.dir/objects.a`, and the link passes that archive with
+`--whole-archive`, so every one of them is in the binary; `libfmt.a` is named on
+the link line and the techlibs are Yosys's own. ABC and Slang are not linked
+because they were disabled. FST is not linked either: no FST object is built
+and nothing FST-named appears on the link line.
 
 **Decision owner:** Legal. **Needed:** approve or reject the pin for internal
 use and distribution. Internal-use approval with attribution is the minimum to
