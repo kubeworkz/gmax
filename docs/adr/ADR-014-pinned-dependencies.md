@@ -46,7 +46,7 @@ this table is the human-readable one.
 | Archive | `https://github.com/YosysHQ/yosys/releases/download/v0.71/yosys.tar.gz` | `https://archive.ubuntu.com/ubuntu/pool/universe/m/minisat2/minisat2_2.2.1.orig.tar.gz` |
 | SHA-256 | `2ec7c2ee63bb9b4065d6d5fff2786a1455e834f90ede8eb1d47791153ebef2a5` | `e54afa3c192c1753bc8075c0c7e126d5c495d9066e3f90a2588091149ac9ca40` |
 | Size (bytes) | `18847330` | `44229` |
-| License | ISC (`licenses/Yosys-ISC.txt`) | MIT (`licenses/MiniSat-MIT.txt`) |
+| License | ISC (`third_party/licenses/Yosys-ISC.txt`) | MIT (`third_party/licenses/MiniSat-MIT.txt`) |
 | Used by | WP-004 | G0.2 |
 | Lock file | `third_party/yosys-0.71.lock` | `third_party/minisat-2.2.1.lock` |
 | Build record | `third_party/yosys-0.71.md` | `third_party/minisat-2.2.1.md` |
@@ -84,15 +84,42 @@ through `GMAX_MINISAT`.
 
 ### 3. License position — TBD-11
 
-The component view that the answers rest on:
+The component view the answers rest on. Each "in this build" cell was read from
+the pinned build in the developer cache, not from upstream's defaults. The link
+rule passes `--whole-archive CMakeFiles/yosys.dir/objects.a`, so every object in
+that archive is in `yosys.exe`; `linkLibs.rsp`, the object files under the build
+tree, and the symbol strings left in `yosys.exe` were read with it:
 
-| Component | In the archive | Linked or loaded here | License |
+| Component | In the archive | In this build | License |
 |---|---|---|---|
-| Yosys core | yes | yes, as a subprocess | ISC |
-| `libs/ezsat`, `libs/subcircuit` | yes | yes — Yosys sources them | Yosys-authored, no separate notice file |
-| ABC | yes (vendored) | no — `-DYOSYS_WITHOUT_ABC=ON` | MIT-style |
-| Slang, SymFPU | yes (vendored) | no — `-DYOSYS_WITHOUT_SLANG=ON` | SymFPU is dual GPL-3.0/BSD-3-Clause |
-| MiniSat | own archive | no — test subprocess only | MIT |
+| Yosys core | yes | yes — invoked as a subprocess | ISC (`third_party/licenses/Yosys-ISC.txt`) |
+| `libs/ezsat` | yes | yes — `ezsat.cc.obj` is in the link set and `ezSAT` symbols are in `yosys.exe` | Yosys-authored, no separate notice file |
+| `libs/subcircuit` | yes | yes — `subcircuit.cc.obj` is in the link set and `SubCircuit` symbols are in `yosys.exe` | Yosys-authored, no separate notice file |
+| ABC | yes, under `abc/` | no — `-DYOSYS_WITHOUT_ABC=ON`, and the only ABC-named objects built are Yosys's own `abc9` wrappers | permissive UC Berkeley text in `abc/copyright.txt` |
+| Slang | yes, under `libs/slang` | no — `-DYOSYS_WITHOUT_SLANG=ON` | MIT (`libs/slang/LICENSE`) |
+| SymFPU | yes, under `libs/symfpu` | yes — `passes/cmds/symfpu.cc` includes its headers and `symfpu.cc.obj` is in the link set | dual GPL-3.0/BSD-3-Clause (`LICENSE`, `LICENSE-BSD`, `LICENSE-GPL3`) |
+| bundled `libs/minisat` | yes | yes — `Solver.cc.obj`, `SimpSolver.cc.obj`, `System.cc.obj` and `Options.cc.obj` are in the link set | MIT |
+| fmt | yes, under `libs/fmt` | yes — `libfmt.a` is on the link line | MIT (`libs/fmt/LICENSE`) |
+| MiniSat 2.2.1 (its own pin) | own archive | no — test subprocess only, through `GMAX_MINISAT` | MIT (`third_party/licenses/MiniSat-MIT.txt`) |
+
+This is not the whole bundle. `third_party/yosys-0.71.md` lists the rest — json11,
+bigint, sha1 and the techlibs — and the TBD-11 memo should work from that list,
+not from this table.
+
+Two rows correct what the pin document says, and both corrections change the
+legal answer:
+
+- **ABC's license is not the MIT text.** ABC ships `abc/copyright.txt`, a
+  permissive UC Berkeley notice: permission is granted "without written
+  agreement and without license or royalty fees", provided the copyright notice
+  and the two following paragraphs appear in all copies. `yosys-0.71.md` calls it
+  "MIT-style"; the freeze change set should quote the file, not the nickname, and
+  TBD-11 should confirm the two paragraphs are reproduced wherever they must be.
+- **SymFPU is linked in this build.** The pin document says SymFPU is "not linked
+  by this pin, so no GPL election is needed". The build shows otherwise: Yosys
+  compiles `passes/cmds/symfpu.cc` against `libs/symfpu`, and that object is in
+  the link set. The election under the dual GPL-3.0/BSD-3-Clause license is
+  therefore live, and section 5 asks it that way.
 
 What this ADR does **not** do is answer the legal questions. They are TBD-11 and
 stay open; section 5 lists them with the owner who must answer each. Until they
@@ -125,7 +152,7 @@ an owner must make and record before the freeze change set lands.
 | `TBD-11` | Is internal use of both pins approved, with attribution? | Legal | If no, the pins cannot be frozen and WP-001's row stays open |
 | `TBD-11` | What notice package applies if `gmax` or its evidence leaves the company? | Legal | Distribution stays a separate gate; internal use can still be frozen |
 | `TBD-11` | Are `libs/ezsat` and `libs/subcircuit` covered by the Yosys ISC notice? | Legal | Either cleared here or carried as an open item before distribution |
-| `TBD-11` | Does SymFPU's dual GPL-3.0/BSD-3-Clause need an election, given that it is vendored but not linked? | Legal | No action if it stays unlinked; the record must still say so |
+| `TBD-11` | Which side of SymFPU's dual GPL-3.0/BSD-3-Clause applies, given that this build compiles and links `passes/cmds/symfpu.cc`? | Legal | An election is needed for this build, not only before distribution; the BSD-3-Clause side is the likely one |
 | `TBD-11` | Is an internal mirror of both archives kept, with its hash recorded beside the upstream one? | Legal + IT | Protects the pin if an upstream asset is withdrawn |
 
 The approval date and the approver names are also open: this row cannot be
