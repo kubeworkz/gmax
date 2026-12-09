@@ -1,6 +1,6 @@
 # DFT/ATPG Platform Architecture — grx930 & G100
 
-**Status:** Draft v0.2 for review — 2.2, 9.1, 14.3, 17.1 and 21 revised for Phase 5 (boundary scan, memory BIST); 6.4 clarified for MUX2 select-X · **Date:** 23 Nov 2026 · **Owner:** DFT Tools / Silicon Engineering
+**Status:** Draft v0.2 for review — 2.2, 9.1, 14.3, 17.1 and 21 revised for Phase 5 (boundary scan, memory BIST); 6.4 clarified for MUX2 select-X; the dependency license row corrected for ABC against the Yosys pin record · **Date:** 9 Dec 2026 · **Owner:** DFT Tools / Silicon Engineering
 
 ---
 
@@ -298,7 +298,7 @@ Each stage writes a **stage artifact** (DB snapshot or JSON manifest) with a con
 | Component | Use | License (verify with legal) |
 |---|---|---|
 | Yosys | Verilog elaboration, equivalence | ISC |
-| ABC | AIG, combinational optimization, CEC | MIT-style (UC Berkeley) |
+| ABC | AIG, combinational optimization, CEC | permissive UC Berkeley notice (not MIT) |
 | CaDiCaL | SAT | MIT |
 | MiniSat | SAT cross-check | MIT |
 | Tcl | Command shell | BSD-style |
