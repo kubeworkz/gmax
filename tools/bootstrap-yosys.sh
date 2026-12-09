@@ -16,6 +16,16 @@
 #   GMAX_YOSYS_PREFIX  installed prefix (default $GMAX_DEP_CACHE/yosys/<version>)
 #   GMAX_BUILD_JOBS    parallel build jobs (default detected CPU count)
 
+# Windows:
+#   Run this from MSYS2 bash (`C:/msys64/usr/bin/bash.exe`) with `/ucrt64/bin`
+#   first on `PATH`, and set `GMAX_DEP_CACHE` to the Windows cache root: MSYS2's
+#   `$HOME` is not the home the prefix is read from later. Git Bash cannot run
+#   the build. It has no C/C++ compiler, and the VS 2019 `vcvars64.bat` on this
+#   host exits 1 with "The system cannot find the path specified", so it cannot
+#   supply one. Install with pacman: `mingw-w64-ucrt-x86_64-gcc`, `bison`,
+#   `flex`, `make`, `python` and `mingw-w64-ucrt-x86_64-cmake`. Do not use the
+#   MSYS `cmake` package; it fails to start here with a shared-library error.
+
 set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
