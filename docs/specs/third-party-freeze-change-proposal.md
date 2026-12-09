@@ -67,10 +67,10 @@ already written; none of it needs new engineering:
 
 | # | Question | Evidence supplied | If the answer is no |
 |---|---|---|---|
-| 1 | Is internal use approved, with attribution? | `licenses/Yosys-ISC.txt`, `licenses/MiniSat-MIT.txt`, the component table in `yosys-0.71.md`, the observed link line | The pins cannot be frozen; WP-001's dependency row stays open |
-| 2 | What notice package applies if `gmax` or its evidence leaves the company? | the same table, plus the bundled-but-not-linked list (ABC, Slang, SymFPU, FST) | Distribution stays a separate gate; internal use can still be frozen |
+| 1 | Is internal use approved, with attribution? | `third_party/licenses/Yosys-ISC.txt`, `third_party/licenses/MiniSat-MIT.txt`, the component table in `third_party/yosys-0.71.md`, the objects the link puts in the binary | The pins cannot be frozen; WP-001's dependency row stays open |
+| 2 | What notice package applies if `gmax` or its evidence leaves the company? | the same table, plus the bundled-but-not-linked list (ABC, Slang, FST) | Distribution stays a separate gate; internal use can still be frozen |
 | 3 | Are `libs/ezsat` and `libs/subcircuit` covered by the Yosys ISC notice? | they are Yosys-authored with no separate license file, and are linked into the binary | Either clear them or record them as an open item before distribution |
-| 4 | Does SymFPU's dual GPL-3.0/BSD-3-Clause need an election? | SymFPU is vendored but not linked by this pin's CMake options | No action; the record should still say so |
+| 4 | Which side of SymFPU's dual GPL-3.0/BSD-3-Clause applies, given that this build compiles and links it? | `passes/cmds/symfpu.cc` is compiled against `libs/symfpu` and its object is in the binary, so an election is needed now | The record names the side, most likely BSD-3-Clause; the pin cannot freeze without it |
 
 Two smaller points belong in the same memo, because a reviewer will ask:
 
