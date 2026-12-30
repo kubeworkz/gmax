@@ -34,6 +34,7 @@
 #include "core/dft/capture_mask.h"
 #include "core/dft/capture_profile.h"
 #include "core/dft/capture_refusal.h"
+#include "core/dft/drc.h"
 #include "core/dft/scan_frame.h"
 #include "core/dft/scan_map.h"
 #include "core/frontend/diagnostics.h"
@@ -1538,6 +1539,62 @@ ExitCode read_stil_handler(const Invocation& invocation, std::ostream& out, std:
     return ExitCode::Success;
 }
 
+// WP-103: run the DRC rule set over a design database. The human table goes to
+// stdout and the JSON report to the given path. An expired or malformed waiver
+// file fails the run before any report is written (G1.2), with exit code 3; an
+// unwaived Error finding also exits 3, and a clean or fully waived run exits 0.
+ExitCode run_drc_handler(const Invocation& invocation, std::ostream& out, std::ostream& err) {
+    const std::string& design_path = invocation.positionals[0];
+    const std::string& report_path = invocation.positionals[1];
+
+    db::DesignDb database;
+    const db::Status loaded = db::DesignDb::load(design_path, database);
+    if (!loaded.ok()) {
+        err << "gmax: cannot load design '" << design_path << "': " << loaded.message() << '\n';
+        return ExitCode::Design;
+    }
+
+    const db::FlatNetlist& flat = database.flat();
+    const db::StringTable& strings = database.strings();
+
+    scan::ChainMap map;
+    const scan::ChainMap* map_pointer = nullptr;
+    if (const OptionValue* option = find_option(invocation, "scan-map")) {
+        const scan::ChainMapReadResult read =
+            scan::read_chain_map_file(option->value, flat, strings);
+        if (!read.ok) {
+            print_document_diagnostics(read.diagnostics, err);
+            return ExitCode::Design;
+        }
+        map = read.map;
+        map_pointer = &map;
+    }
+
+    std::vector<drc::Waiver> waivers;
+    if (const OptionValue* option = find_option(invocation, "waivers")) {
+        const drc::WaiverLoadResult result =
+            drc::load_waivers_file(option->value, drc::utc_today());
+        if (!result.ok) {
+            for (const std::string& error : result.errors) {
+                err << "gmax: " << option->value << ": " << error << '\n';
+            }
+            return ExitCode::Drc;
+        }
+        waivers = result.waivers;
+    }
+
+    const drc::Report drc_report = drc::run_drc(flat, strings, database.constraints(), map_pointer,
+                                                &database.design(), waivers, drc::Options{});
+    const db::Status written = report::write_text(report_path, drc::report_json(drc_report));
+    if (!written.ok()) {
+        err << "gmax: cannot write DRC report '" << report_path << "': " << written.message()
+            << '\n';
+        return ExitCode::Design;
+    }
+    out << drc::report_table(drc_report);
+    return drc_report.errors == 0 ? ExitCode::Success : ExitCode::Drc;
+}
+
 }  // namespace
 
 bool register_commands(Cli& cli, std::string& error) {
@@ -1619,6 +1676,21 @@ bool register_commands(Cli& cli, std::string& error) {
         {"sat-fault", "testable fault as <net>:<sa0|sa1>", true},
         {"unsat-fault", "redundant fault as <net>:<sa0|sa1>", true},
     };
+
+    CommandSpec drc_spec;
+    drc_spec.name = "run_drc";
+    drc_spec.summary = "run the scan DRC rule set DFT001-DFT020 and write a JSON report";
+    drc_spec.positionals = {
+        {"design", "flattened .dfdb design database", true},
+        {"report", "output drc.json report", true},
+    };
+    drc_spec.options = {
+        {"waivers", "waivers.json", "waiver file; an expired or malformed entry fails the run"},
+        {"scan-map", "map.json", "scan chain map; derived from the scan cells when absent"},
+    };
+    if (!cli.add_command(std::move(drc_spec), run_drc_handler, error)) {
+        return false;
+    }
     return cli.add_command(std::move(smoke_spec), sat_smoke_handler, error);
 }
 
