@@ -350,6 +350,13 @@ std::string manifest_json(const RunManifest& manifest) {
             << hex32(manifest.patterns_hash)
             << "\",\"algorithm\":\"crc32\",\"count\":" << manifest.pattern_count << '}';
     }
+    // WP-106: the STIL export is an output beside the pattern report, recorded
+    // with the same path/hash/count shape. An unmasked run has neither object.
+    if (!manifest.stil_path.empty()) {
+        out << ",\"stil\":{\"path\":" << json_string(manifest.stil_path) << ",\"hash\":\""
+            << hex32(manifest.stil_hash)
+            << "\",\"algorithm\":\"crc32\",\"count\":" << manifest.stil_count << '}';
+    }
     out << ",\"options\":{\"max_backtracks\":" << manifest.budget.max_backtracks
         << ",\"max_time_ms\":" << manifest.budget.max_time_ms << ",\"threads\":" << manifest.threads
         << ",\"seed\":0}";

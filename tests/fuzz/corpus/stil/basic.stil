@@ -1,0 +1,26 @@
+STIL 1.1;
+// seed corpus: a minimal STIL 1.1 subset with a chain, timing set and pattern.
+Signals {
+  a In;
+  y Out;
+}
+Timing {
+  WaveformTable wft {
+    Period '10ns';
+    Waveforms { }
+  }
+}
+ScanStructures {
+  ScanChain chain0 {
+    ScanIn si;
+    ScanOut so;
+    ScanLength 1;
+    ScanCells c0;
+  }
+}
+Pattern seed {
+  W wft;
+  \p0
+  V { a = 1; y = X; }
+  C { y = 0; }
+}

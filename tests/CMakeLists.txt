@@ -1,5 +1,6 @@
 add_subdirectory(unit)
 add_subdirectory(differential)
+add_subdirectory(fuzz)
 
 find_program(GMAX_PYTHON_EXECUTABLE NAMES python3 python)
 
@@ -198,6 +199,16 @@ add_test(NAME cli.pattern-replay
     -DREPLAY_BINARY=$<TARGET_FILE:pattern_replay_fixture>
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-pattern-replay
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/pattern_replay.cmake)
+
+# WP-106: a masked run exports patterns.stil through the canonical IR, the
+# manifest records the STIL artifact, read_stil parses it back, SPF parses as a
+# pattern-less procedure file, and a malformed document exits 2 with no report.
+add_test(NAME cli.pattern-stil
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:capture_refusal_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-pattern-stil
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/pattern_stil.cmake)
 
 # ADR-013 s4: an incomplete-constraints run refuses before grading and leaves
 # no report directory behind, because creation is deferred to write time.

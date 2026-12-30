@@ -8,9 +8,11 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <optional>
 #include <ostream>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -38,7 +40,10 @@
 #include "core/frontend/sdc.h"
 #include "core/frontend/sdc_constraints.h"
 #include "core/frontend/yosys.h"
+#include "core/pattern/ir.h"
+#include "core/pattern/ir_build.h"
 #include "core/pattern/pattern.h"
+#include "core/pattern/stil.h"
 #include "core/report/report.h"
 #include "core/sim/fault.h"
 #include "core/version.h"
@@ -1056,6 +1061,8 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
 
         std::filesystem::path patterns_path;
         std::string patterns_text;
+        std::filesystem::path stil_path;
+        std::string stil_text;
         if (pattern_context) {
             patterns_path = std::filesystem::path(report_directory) / "patterns.json";
             patterns_text = report::patterns_json(pattern_set);
@@ -1064,6 +1071,25 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
             if (!patterns_status.ok()) {
                 err << "gmax: cannot write pattern report '" << patterns_path.string()
                     << "': " << patterns_status.message() << "\n";
+                return ExitCode::Design;
+            }
+            // WP-106: export the same recorded set through the canonical pattern
+            // IR and the STIL 1.1 writer. The IR consumes the frame sequence the
+            // run graded, so the STIL file carries the scan structures, timing
+            // sets, cycles and per-pattern frames beside the JSON report.
+            const pattern::PatternIr ir = pattern::build_pattern_ir(database, capture_procedure,
+                                                                    chain_map, frames, pattern_set);
+            std::string ir_error;
+            if (!pattern::valid_ir(ir, ir_error)) {
+                err << "gmax: cannot write pattern STIL: " << ir_error << "\n";
+                return ExitCode::Design;
+            }
+            stil_path = std::filesystem::path(report_directory) / "patterns.stil";
+            stil_text = pattern::write_stil(ir);
+            const db::Status stil_status = report::write_text(stil_path.string(), stil_text);
+            if (!stil_status.ok()) {
+                err << "gmax: cannot write pattern STIL '" << stil_path.string()
+                    << "': " << stil_status.message() << "\n";
                 return ExitCode::Design;
             }
         }
@@ -1081,6 +1107,9 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
             manifest.patterns_path = patterns_path.string();
             manifest.patterns_hash = db::crc32(patterns_text);
             manifest.pattern_count = pattern_set.patterns.size();
+            manifest.stil_path = stil_path.string();
+            manifest.stil_hash = db::crc32(stil_text);
+            manifest.stil_count = pattern_set.patterns.size();
         }
         // ADR-012: constraints are a run input with their own identity. The SDC
         // path is provenance only and is never part of the hash.
@@ -1106,6 +1135,7 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         }
         if (pattern_context) {
             out << "pattern report: '" << patterns_path.string() << "'" << "\n";
+            out << "pattern STIL: '" << stil_path.string() << "'" << "\n";
         }
         out << "coverage report: '" << coverage_path.string() << "'\n";
         out << "run manifest: '" << manifest_path.string() << "'\n";
@@ -1455,6 +1485,41 @@ ExitCode read_sdc_handler(const Invocation& invocation, std::ostream& out, std::
     return ExitCode::Success;
 }
 
+// WP-106: read a STIL 1.1 subset file or an SPF procedure file into the
+// canonical pattern IR, report its counts and canonical hash, and write the IR
+// JSON. A parse error names the line and column and writes no report.
+ExitCode read_stil_handler(const Invocation& invocation, std::ostream& out, std::ostream& err) {
+    const std::string& stil_path = invocation.positionals[0];
+    const std::string& report_path = invocation.positionals[1];
+
+    std::ifstream file(stil_path, std::ios::binary);
+    if (!file) {
+        err << "gmax: cannot read STIL '" << stil_path << "'\n";
+        return ExitCode::Design;
+    }
+    std::ostringstream buffer;
+    buffer << file.rdbuf();
+    const pattern::StilReadResult result = pattern::read_stil(buffer.str());
+    if (!result.ok) {
+        err << "gmax: " << stil_path << ':' << result.line << '.' << result.column << ": "
+            << result.error << '\n';
+        return ExitCode::Design;
+    }
+    const db::Status written = report::write_text(report_path, pattern::ir_json(result.ir));
+    if (!written.ok()) {
+        err << "gmax: cannot write pattern IR '" << report_path << "': " << written.message()
+            << '\n';
+        return ExitCode::Design;
+    }
+    out << "kind: " << pattern::document_kind_name(result.kind) << '\n';
+    out << "signals: " << result.ir.signals.size() << '\n';
+    out << "timing sets: " << result.ir.timing_sets.size() << '\n';
+    out << "scan chains: " << result.ir.scan_chains.size() << '\n';
+    out << "patterns: " << result.ir.patterns.size() << '\n';
+    out << "pattern hash: " << report::hex32(pattern::canonical_hash(result.ir)) << '\n';
+    return ExitCode::Success;
+}
+
 }  // namespace
 
 bool register_commands(Cli& cli, std::string& error) {
@@ -1512,6 +1577,17 @@ bool register_commands(Cli& cli, std::string& error) {
         {"threads", "N", "worker threads; 1 (the default) stays single-threaded"},
     };
     if (!cli.add_command(std::move(run_spec), run_atpg_handler, error)) {
+        return false;
+    }
+
+    CommandSpec stil_spec;
+    stil_spec.name = "read_stil";
+    stil_spec.summary = "parse a STIL 1.1 or SPF pattern file into the canonical pattern IR";
+    stil_spec.positionals = {
+        {"stil", "STIL 1.1 subset or SPF procedure file", true},
+        {"ir", "output pattern IR JSON", true},
+    };
+    if (!cli.add_command(std::move(stil_spec), read_stil_handler, error)) {
         return false;
     }
 
