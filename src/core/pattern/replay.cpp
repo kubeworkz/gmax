@@ -49,6 +49,21 @@ ReplayResult replay_pattern(const db::FlatNetlist& netlist, const StringTable& s
             values[net] = drive.value;
         }
     }
+    // The PPI seeds are the load frame's bits: they replace the unknown state a
+    // state element's Q otherwise holds before the good machine is evaluated.
+    for (const PatternPpi& seed : pattern.ppi) {
+        const NetId net = net_named(netlist, strings, seed.name);
+        if (net == db::kInvalidId) {
+            return invalid("the PPI seed names '" + seed.name +
+                           "', which the design does not have");
+        }
+        if (seed.value == sim::Logic4::Z) {
+            return invalid("the PPI seed gives '" + seed.name + "' the unsupported value Z");
+        }
+        if (seed.value != sim::Logic4::X) {
+            values[net] = seed.value;
+        }
+    }
 
     std::vector<NetId> observables;
     std::vector<std::size_t> compared;

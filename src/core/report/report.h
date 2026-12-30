@@ -148,6 +148,11 @@ struct RunManifest {
     std::string patterns_path;
     std::uint32_t patterns_hash = 0;
     std::size_t pattern_count = 0;
+    // WP-106: the STIL 1.1 export written beside the pattern report, with its
+    // CRC32 and pattern count. Empty when the run recorded no pattern.
+    std::string stil_path;
+    std::uint32_t stil_hash = 0;
+    std::size_t stil_count = 0;
     // ADR-012: constraints are an input to the run, with their own hash and the
     // provenance path of the SDC that produced them.
     std::string constraints_path;

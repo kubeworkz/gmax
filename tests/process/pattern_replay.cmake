@@ -136,3 +136,35 @@ check_contains("${crossing_replay_err}" "fault n_d: needs state seeding"
     "the known fault with an unknown observation needs a seed")
 check_contains("${crossing_replay_err}" "observation 'q_d' unknown"
     "the replay names the observation that needs the seed")
+
+# 4. A pattern whose detection needs a loaded PPI seed. The masked clk_a element is
+#    beside a clk_b scan cell that the load frame seeds and the primary output
+#    reads, so the recorded PPI value makes the pattern replay as detected instead
+#    of needing state seeding.
+execute_process(
+    COMMAND "${FIXTURE_BINARY}" masked-seeded "${WORK_DIR}/seeded.dfdb"
+            "${WORK_DIR}/seeded.faults"
+    RESULT_VARIABLE seeded_fixture
+    OUTPUT_VARIABLE seeded_fixture_out
+    ERROR_VARIABLE seeded_fixture_err)
+if(NOT "${seeded_fixture}" STREQUAL "0")
+    message(FATAL_ERROR "masked seeded fixture failed: ${seeded_fixture_err}${seeded_fixture_out}")
+endif()
+run_atpg("${WORK_DIR}/seeded.dfdb" "${WORK_DIR}/seeded.faults" "${WORK_DIR}/seeded-report")
+check_contains("${RUN_OUT}" "patterns: 1" "the masked seeded run records a pattern")
+file(READ "${WORK_DIR}/seeded-report/patterns.json" seeded_patterns)
+check_contains("${seeded_patterns}" "\"ppi\":[{\"name\":\"n_s\",\"value\":\"1\"}]"
+    "the pattern records the PPI value the search seeded")
+execute_process(
+    COMMAND "${REPLAY_BINARY}" "${WORK_DIR}/seeded.dfdb" "${WORK_DIR}/seeded-report/patterns.json"
+    RESULT_VARIABLE seeded_replay
+    OUTPUT_VARIABLE seeded_replay_out
+    ERROR_VARIABLE seeded_replay_err)
+if(NOT "${seeded_replay}" STREQUAL "0")
+    message(FATAL_ERROR
+        "a PPI-seeded pattern must replay as detected, got ${seeded_replay}: ${seeded_replay_err}")
+endif()
+check_contains("${seeded_replay_err}" "fault n_t: detected"
+    "the state-seeded fault replays")
+check_contains("${seeded_replay_err}" "replayed: 1 detected: 1 needs_state: 0 failed: 0"
+    "the state-seeded replay summary")
