@@ -238,10 +238,48 @@ void test_round_trip() {
         return;
     }
     expect(read.kind == pattern::DocumentKind::Stil, "the document is STIL");
+    expect(read.ir.capture_hash == ir.capture_hash, "the parsed IR keeps the capture hash");
+    expect(read.ir.masked_domains == ir.masked_domains, "the parsed IR keeps the masked domains");
     expect(read.ir == ir, "the parsed IR is structurally equal to the source");
     expect(pattern::canonical_hash(read.ir) == pattern::canonical_hash(ir),
            "the canonical hash survives the round trip");
     expect(pattern::write_stil(read.ir) == text, "the second write is byte-identical");
+}
+
+void test_capture_identity_round_trip() {
+    // The capture identity survives write_stil and read_stil with several
+    // masked domains, names that need annotation escaping, and an empty hash,
+    // and the parsed IR keeps the source's canonical hash.
+    pattern::PatternIr ir = make_ir();
+    ir.capture_hash = "";
+    ir.masked_domains = {"clk_a", "clk-b", "clk c"};
+    const pattern::PatternIr source = ir;
+    const pattern::StilReadResult read = pattern::read_stil(pattern::write_stil(ir));
+    expect(read.ok, "the escaped capture identity parses back");
+    if (read.ok) {
+        expect(read.ir.capture_hash == source.capture_hash,
+               "an empty capture hash survives the round trip");
+        expect(read.ir.masked_domains == source.masked_domains,
+               "all masked domains survive the round trip");
+        expect(read.ir == source, "the capture identity round trip is structurally equal");
+        expect(pattern::canonical_hash(read.ir) == pattern::canonical_hash(source),
+               "the parsed capture identity gives the source canonical hash");
+    }
+
+    pattern::PatternIr empty = make_ir();
+    empty.masked_domains.clear();
+    const pattern::StilReadResult empty_read = pattern::read_stil(pattern::write_stil(empty));
+    expect(empty_read.ok && empty_read.ir.masked_domains.empty() && empty_read.ir == empty,
+           "an empty masked-domain list survives the round trip");
+
+    pattern::PatternIr changed_hash = source;
+    changed_hash.capture_hash = "deadbeef";
+    expect(pattern::canonical_hash(changed_hash) != pattern::canonical_hash(source),
+           "a changed capture hash changes the canonical hash");
+    pattern::PatternIr changed_domains = source;
+    changed_domains.masked_domains = {"clk_a"};
+    expect(pattern::canonical_hash(changed_domains) != pattern::canonical_hash(source),
+           "changed masked domains change the canonical hash");
 }
 
 void test_hash_and_equality() {
@@ -389,6 +427,7 @@ void test_plain_stil() {
 int main() {
     test_build();
     test_round_trip();
+    test_capture_identity_round_trip();
     test_hash_and_equality();
     test_validation();
     test_spf();

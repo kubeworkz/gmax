@@ -90,6 +90,12 @@ check_contains("${read_out}" "pattern hash: " "STIL canonical hash line")
 file(READ "${WORK_DIR}/ir.json" ir)
 check_contains("${ir}" "\"schema\":\"gmax-pattern-ir-1\"" "IR schema")
 check_contains("${ir}" "\"hash\":\"" "IR canonical hash")
+# The parsed IR keeps the capture identity the run recorded.
+file(READ "${WORK_DIR}/report/patterns.json" patterns)
+check_contains("${patterns}" "\"capture\":{\"hash\":\"5cbba349\",\"masked_domains\":[\"clk_a\"]}"
+               "patterns JSON capture identity")
+check_contains("${ir}" "\"capture\":{\"hash\":\"5cbba349\",\"masked_domains\":[\"clk_a\"]}"
+               "IR capture identity")
 check_contains("${ir}" "\"masked_domains\":[\"clk_a\"]" "IR masked domain")
 check_contains("${ir}" "\"name\":\"n_c\"" "IR detected fault name")
 check_contains("${ir}" "\"phase\":\"load\"" "IR load frame")
