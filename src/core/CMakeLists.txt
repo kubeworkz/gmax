@@ -16,6 +16,8 @@ add_library(gmax_core STATIC
   dft/capture_crossing.cpp
   dft/capture_mask.cpp
   dft/capture_profile.cpp
+  dft/drc.cpp
+  dft/drc_waiver.cpp
   dft/scan_map.cpp
   dft/scan_frame.cpp
   frontend/decompose.cpp
