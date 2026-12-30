@@ -21,10 +21,11 @@ namespace gmax::pattern {
 // are named by the net that drives them, as the scan map names them.
 //
 // What the record can supply is copied; what it cannot is X, never an invented 0
-// or 1: a load frame lists the PPI nets in chain order but the current pattern
-// record does not store PPI seed values, so those values are X (masked when the
-// frame already marks the seed Unknown). Unload and capture frame values come
-// from the pattern's observations and carry the observation's capture mask.
+// or 1: a load frame lists the PPI nets in chain order and takes each bit from
+// the pattern's recorded PPI seed value (X when the search left the PPI
+// unassigned, and masked when the frame already marks the seed Unknown). Unload
+// and capture frame values come from the pattern's observations and carry the
+// observation's capture mask.
 PatternIr build_pattern_ir(const db::DesignDb& database, const dft::CaptureProcedure& procedure,
                            const scan::ChainMap& chain_map,
                            const std::vector<scan::ScanFrame>& frames, const PatternSet& set);

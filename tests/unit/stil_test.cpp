@@ -219,6 +219,55 @@ void test_build() {
     }
 }
 
+void test_seeded_load_frame() {
+    // A load frame carries the PPI values the pattern seeded, so its bits are not
+    // all X, and the value survives the STIL round trip.
+    const db::DesignDb database = make_database();
+    scan::ChainMap map;
+    scan::ScanChain chain;
+    chain.name = "chain0";
+    chain.cells = {gate_named(database, "n_b")};
+    map.chains = {chain};
+    scan::ScanView view;
+    (void)scan::build_scan_view(map, database.flat(), view);
+
+    dft::CaptureProcedure procedure;
+    procedure.kind = dft::CaptureKind::Grouped;
+    procedure.derived = false;
+    dft::CaptureGroup group;
+    group.timing.clocks = {"clk_a"};
+    group.timing.period = 10.0;
+    group.timing.edge = 0.0;
+    group.timing.has_waveform = true;
+    dft::CaptureCycle cycle;
+    cycle.groups = {group};
+    procedure.cycles = {cycle};
+    const std::vector<scan::FrameClock> clocks = {
+        {"clk_a", net_named(database, "clk_a")},
+    };
+    const std::vector<scan::ScanFrame> frames = scan::build_frames(procedure, view, clocks);
+    pattern::PatternSet set;
+    set.capture_hash = "5cbba349";
+    pattern::Pattern item;
+    item.id = 0;
+    item.fault = sim::Fault{net_named(database, "n_b"), sim::StuckValue::Zero};
+    item.fault_name = "n_b";
+    item.ppi = {{"n_b", sim::Logic4::One}};
+    item.observations = {{"q_b", sim::Logic4::One, pattern::kNoMaskCycle}};
+    set.patterns = {item};
+
+    const pattern::PatternIr ir = pattern::build_pattern_ir(database, procedure, map, frames, set);
+    expect(!ir.patterns.empty() && !ir.patterns[0].frames.empty(), "the seeded IR has frames");
+    if (!ir.patterns.empty() && !ir.patterns[0].frames.empty()) {
+        const pattern::ScanFrame& load = ir.patterns[0].frames[0];
+        expect(load.phase == pattern::FramePhase::Load, "the first frame is the load frame");
+        expect(load.values == std::vector<sim::Logic4>{sim::Logic4::One} && load.mask[0] == 0,
+               "the load frame carries the recorded PPI value, not X");
+    }
+    const pattern::StilReadResult read = pattern::read_stil(pattern::write_stil(ir));
+    expect(read.ok && read.ir == ir, "the seeded load frame survives the STIL round trip");
+}
+
 void test_round_trip() {
     const pattern::PatternIr ir = make_ir();
     const std::string text = pattern::write_stil(ir);
@@ -426,6 +475,7 @@ void test_plain_stil() {
 
 int main() {
     test_build();
+    test_seeded_load_frame();
     test_round_trip();
     test_capture_identity_round_trip();
     test_hash_and_equality();

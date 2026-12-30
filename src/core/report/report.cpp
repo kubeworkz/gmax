@@ -273,6 +273,14 @@ std::string patterns_json(const pattern::PatternSet& set) {
             out << "{\"name\":" << json_string(pattern.drive[drive].name) << ",\"value\":\""
                 << logic4_token(pattern.drive[drive].value) << "\"}";
         }
+        out << "],\"ppi\":[";
+        for (std::size_t seed = 0; seed < pattern.ppi.size(); ++seed) {
+            if (seed != 0) {
+                out << ',';
+            }
+            out << "{\"name\":" << json_string(pattern.ppi[seed].name) << ",\"value\":\""
+                << logic4_token(pattern.ppi[seed].value) << "\"}";
+        }
         out << "],\"observations\":[";
         for (std::size_t point = 0; point < pattern.observations.size(); ++point) {
             const pattern::PatternObservation& observation = pattern.observations[point];

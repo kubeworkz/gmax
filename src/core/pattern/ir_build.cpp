@@ -111,10 +111,18 @@ ScanFrame make_frame(const db::DesignDb& database, const Pattern& item,
     };
     if (source.phase == scan::FramePhase::Load) {
         for (const scan::FramePpi& ppi : source.ppis) {
-            // The pattern record carries no PPI seed value yet, so the load bit
-            // is X; an Unknown seed is already masked by the frame model.
-            add_bit(net_name(database, ppi.q_net), sim::Logic4::X,
-                    ppi.seed == scan::PpiSeed::Unknown);
+            const std::string name = net_name(database, ppi.q_net);
+            // The load bit is the PPI value the search seeded; a pattern that
+            // left the PPI unassigned, and a frame whose seed is Unknown, stay X.
+            sim::Logic4 value = sim::Logic4::X;
+            for (const PatternPpi& seed : item.ppi) {
+                if (seed.name == name) {
+                    value = seed.value;
+                    break;
+                }
+            }
+            const bool masked = ppi.seed == scan::PpiSeed::Unknown;
+            add_bit(name, masked ? sim::Logic4::X : value, masked);
         }
     } else if (source.phase == scan::FramePhase::Capture) {
         for (const scan::FrameObservation& observation : source.observations) {

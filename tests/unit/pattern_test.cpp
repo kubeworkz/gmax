@@ -41,6 +41,7 @@ pattern::PatternSet make_set() {
     detected.cycle = 1;
     detected.group = 0;
     detected.drive = {{"clk_a", sim::Logic4::X}, {"d", sim::Logic4::One}};
+    detected.ppi = {{"q_b", sim::Logic4::One}};
     detected.observations = {{"q_a0", sim::Logic4::X, 0},
                              {"q_b", sim::Logic4::One, pattern::kNoMaskCycle}};
 
@@ -93,6 +94,28 @@ db::DesignDb make_database() {
     return database;
 }
 
+// A scan cell whose Q feeds an AND with a primary input. The Q is a seeded PPI:
+// without the seed the observation stays unknown, with it the fault detects.
+db::DesignDb make_seeded_database() {
+    db::Design source;
+    source.top = "top";
+    db::Module top;
+    top.name = "top";
+    top.inputs = {"a", "b", "clk"};
+    top.outputs = {"y"};
+    top.gates = {
+        gate(db::GateType::ScanCell, "ff_s", {"a", "clk"}, "n_s"),
+        gate(db::GateType::And2, "g_t", {"n_s", "b"}, "n_t"),
+        gate(db::GateType::Buf, "g_y", {"n_t"}, "y"),
+    };
+    source.modules = {top};
+
+    db::DesignDb database;
+    database.design() = std::move(source);
+    (void)database.flatten();
+    return database;
+}
+
 pattern::Pattern base_pattern(const db::DesignDb& database) {
     pattern::Pattern item;
     item.id = 0;
@@ -110,6 +133,41 @@ void test_replay_detected() {
     const pattern::ReplayResult result =
         pattern::replay_pattern(database.flat(), database.strings(), base_pattern(database));
     expect(result.status == pattern::ReplayStatus::Detected, "a known drive replays its fault");
+}
+
+void test_replay_ppi_seed() {
+    const db::DesignDb database = make_seeded_database();
+    pattern::Pattern item;
+    item.id = 0;
+    item.fault = sim::Fault{net_named(database, "n_t"), sim::StuckValue::Zero};
+    item.fault_name = "n_t";
+    item.drive = {{"a", sim::Logic4::X}, {"b", sim::Logic4::One}, {"clk", sim::Logic4::X}};
+    item.observations = {{"y", sim::Logic4::One, pattern::kNoMaskCycle}};
+
+    const pattern::ReplayResult unseeded =
+        pattern::replay_pattern(database.flat(), database.strings(), item);
+    expect(unseeded.status == pattern::ReplayStatus::NeedsStateSeeding,
+           "an unseeded PPI leaves the observation unknown");
+
+    item.ppi = {{"n_s", sim::Logic4::One}};
+    const pattern::ReplayResult seeded =
+        pattern::replay_pattern(database.flat(), database.strings(), item);
+    expect(seeded.status == pattern::ReplayStatus::Detected,
+           "a recorded PPI seed makes the state-seeded pattern detect");
+
+    pattern::Pattern bad = item;
+    bad.ppi[0].name = "nope";
+    const pattern::ReplayResult unknown =
+        pattern::replay_pattern(database.flat(), database.strings(), bad);
+    expect(unknown.status == pattern::ReplayStatus::Invalid,
+           "a PPI seed naming an unknown net is invalid");
+
+    bad = item;
+    bad.ppi[0].value = sim::Logic4::Z;
+    const pattern::ReplayResult high_z =
+        pattern::replay_pattern(database.flat(), database.strings(), bad);
+    expect(high_z.status == pattern::ReplayStatus::Invalid,
+           "a PPI seed with the unsupported value Z is invalid");
 }
 
 void test_replay_rejects_unknown_signal() {
@@ -160,6 +218,7 @@ void test_replay_undetected() {
 
 int main() {
     test_replay_detected();
+    test_replay_ppi_seed();
     test_replay_rejects_unknown_signal();
     test_replay_rejects_no_comparison();
     test_replay_undetected();
@@ -177,6 +236,8 @@ int main() {
            "the pattern names the cycle and group it compares in");
     expect(json.find(R"J({"name":"clk_a","value":"x"})J") != std::string::npos,
            "an unassigned input is a don't-care, never a substituted 0 or 1");
+    expect(json.find(R"J("ppi":[{"name":"q_b","value":"1"}])J") != std::string::npos,
+           "the pattern records the PPI values the search seeded");
     expect(json.find(R"J({"name":"q_a0","expected":"x","masked":{"cycle":0}})J") !=
                std::string::npos,
            "a masked observation keeps the cycle that masked it");

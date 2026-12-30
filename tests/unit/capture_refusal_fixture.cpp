@@ -17,10 +17,14 @@
 //                 plane instead of needing a state seed;
 //   masked-crossing
 //                 the same primary-input fault but observed after a clk_b flop, so
-//                 a pattern for it needs a state seed at the observation.
+//                 a pattern for it needs a state seed at the observation;
+//   masked-seeded a masked clk_a element beside a loaded clk_b scan cell feeding
+//                 a primary output, so a pattern for a fault behind that cell is
+//                 state-seeded by a PPI value the record carries.
 //
 // usage: capture_refusal_fixture
-//            <no-clock|boundary|partial-scan|full-scan|masking|masked-combinational|masked-crossing>
+//            <no-clock|boundary|partial-scan|full-scan|masking|masked-combinational|
+//             masked-crossing|masked-seeded>
 //            <output.dfdb> <output.faults>
 
 #include <cstdint>
@@ -75,7 +79,7 @@ int main(int argc, char** argv) {
     if (argc != 4) {
         std::cerr << "usage: capture_refusal_fixture "
                      "<no-clock|boundary|partial-scan|full-scan|masking|"
-                     "masked-combinational|masked-crossing> "
+                     "masked-combinational|masked-crossing|masked-seeded> "
                      "<output.dfdb> <output.faults>"
                   << std::endl;
         return 1;
@@ -83,8 +87,8 @@ int main(int argc, char** argv) {
     const std::string mode = argv[1];
     if (mode != "no-clock" && mode != "boundary" && mode != "partial-scan" && mode != "full-scan" &&
         mode != "masking" && mode != "masked-combinational" && mode != "masked-crossing" &&
-        mode != "frame-observation" && mode != "frame-seed" && mode != "frame-unseeded" &&
-        mode != "frame-mask") {
+        mode != "masked-seeded" && mode != "frame-observation" && mode != "frame-seed" &&
+        mode != "frame-unseeded" && mode != "frame-mask") {
         std::cerr << "unknown mode '" << mode << "'" << std::endl;
         return 1;
     }
@@ -102,6 +106,7 @@ int main(int argc, char** argv) {
     const bool scan_design = mode == "partial-scan" || mode == "full-scan" || mode == "masking";
     const bool comb_mask = mode == "masked-combinational";
     const bool crossing_mask = mode == "masked-crossing";
+    const bool seeded_mask = mode == "masked-seeded";
     // WP-104 slice 3: three frame-model designs. `frame-observation` puts a fault
     // where only a scan cell's D input can see it; `frame-seed` and `frame-unseeded`
     // are the same logic sampled by a scan cell and by a plain flop, so the only
@@ -159,6 +164,20 @@ int main(int argc, char** argv) {
             gate(db::GateType::And2, "g_d", {"a", "b"}, "n_d"),
             gate(db::GateType::Dff, "ff_d", {"n_d", "clk_b"}, "n_dq"),
             gate(db::GateType::Buf, "g_qd", {"n_dq"}, "q_d"),
+        };
+    } else if (seeded_mask) {
+        // A masked clk_a cell beside a loaded clk_b scan cell whose Q feeds a
+        // primary output. The mask removes clk_a, while the final capture frame's
+        // clk_b cell is still seeded by the load frame, so a fault behind it is
+        // detected and replay needs the recorded PPI value.
+        top.inputs = {"clk_a", "clk_b", "a", "b"};
+        top.outputs = {"q_a0", "q_t"};
+        top.gates = {
+            gate(db::GateType::ScanCell, "ff_a0", {"a", "clk_a"}, "n_a0"),
+            gate(db::GateType::Buf, "g_a0", {"n_a0"}, "q_a0"),
+            gate(db::GateType::ScanCell, "ff_s", {"b", "clk_b"}, "n_s"),
+            gate(db::GateType::And2, "g_t", {"n_s", "b"}, "n_t"),
+            gate(db::GateType::Buf, "g_qt", {"n_t"}, "q_t"),
         };
     } else if (mode == "boundary") {
         // clk_a clocks the only state-holding gate; clk_b clocks nothing.
@@ -236,6 +255,10 @@ int main(int argc, char** argv) {
         // pattern can hold a known fault with an unknown observation.
         nets = {net_named(database, "n_a0"), net_named(database, "n_d"),
                 net_named(database, "q_a0"), net_named(database, "q_d")};
+    } else if (seeded_mask) {
+        // `n_a0` is masked away; `n_t` needs the loaded clk_b PPI to be 1, so the
+        // detection is only replayable if the record carries that PPI value.
+        nets = {net_named(database, "n_a0"), net_named(database, "n_t")};
     } else if (scan_design) {
         nets = {net_named(database, "q_a0"), net_named(database, "n_a0"),
                 net_named(database, "q_b")};

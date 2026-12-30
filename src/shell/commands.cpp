@@ -365,6 +365,10 @@ struct PatternContext {
     std::vector<std::string> input_names;
     std::vector<db::NetId> observations;
     std::vector<std::string> observation_names;
+    // The seedable PPIs of the graded capture frame, in chain order, and their
+    // names: PODEM's values for these nets go into the pattern record.
+    std::vector<db::NetId> ppi_nets;
+    std::vector<std::string> ppi_names;
     // The cycle that masked each observation, or pattern::kNoMaskCycle.
     std::vector<std::uint32_t> mask_cycles;
     std::uint32_t cycle = 0;
@@ -399,6 +403,12 @@ pattern::Pattern record_pattern(const PatternContext& context, const std::uint32
         const db::NetId net = context.inputs[index];
         const atpg::Logic5 value = net < values.size() ? values[net] : atpg::Logic5::X;
         out.drive.push_back({context.input_names[index], good_value(value)});
+    }
+    out.ppi.reserve(context.ppi_nets.size());
+    for (std::size_t index = 0; index < context.ppi_nets.size(); ++index) {
+        const db::NetId net = context.ppi_nets[index];
+        const atpg::Logic5 value = net < values.size() ? values[net] : atpg::Logic5::X;
+        out.ppi.push_back({context.ppi_names[index], good_value(value)});
     }
     out.observations.reserve(context.observations.size());
     for (std::size_t index = 0; index < context.observations.size(); ++index) {
@@ -782,6 +792,14 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         context.input_names.reserve(context.inputs.size());
         for (const db::NetId net : context.inputs) {
             context.input_names.push_back(net_name(database, net));
+        }
+        // `ppi_nets` holds the graded capture frame's seedable PPIs after the loop
+        // above; their values are recorded beside the drive so the load frame is
+        // not X and replay can seed the state.
+        context.ppi_nets = ppi_nets;
+        context.ppi_names.reserve(context.ppi_nets.size());
+        for (const db::NetId net : context.ppi_nets) {
+            context.ppi_names.push_back(net_name(database, net));
         }
         context.observations = capture_observables;
         context.observation_names.reserve(context.observations.size());
