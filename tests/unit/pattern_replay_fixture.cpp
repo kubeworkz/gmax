@@ -1,9 +1,8 @@
 // Reads a patterns.json a masked run wrote, replays every pattern against the
 // design it was computed for, and exits non-zero when a pattern needs a state
-// seed or fails to reproduce its fault. This is the executable form of the
-// documented gap: the pattern IR carries no state seeding, so a detection that
-// reads a state element's output must fail here loudly instead of passing as a
-// replayable vector.
+// seed or fails to reproduce its fault. The replay seeds the PPI values the
+// record carries; a detection that reads state the record cannot seed must still
+// fail here loudly instead of passing as a replayable vector.
 //
 // usage: pattern_replay_fixture <design.dfdb> <patterns.json>
 
@@ -136,6 +135,29 @@ bool read_pattern(const db::DesignDb& database, const frontend::JsonValue& node,
             return false;
         }
         out.drive.push_back(std::move(item));
+    }
+
+    const frontend::JsonValue* ppi = node.find("ppi");
+    if (ppi != nullptr) {
+        if (!ppi->is_array()) {
+            error = "a pattern's ppi field is not an array";
+            return false;
+        }
+        for (const std::shared_ptr<frontend::JsonValue>& entry : ppi->array) {
+            std::string name;
+            std::string token;
+            if (!string_field(*entry, "name", name) || !string_field(*entry, "value", token)) {
+                error = "a ppi entry is not a name/value pair";
+                return false;
+            }
+            pattern::PatternPpi item;
+            item.name = std::move(name);
+            if (!logic4_of(token, item.value)) {
+                error = "a ppi entry has the unknown value '" + token + "'";
+                return false;
+            }
+            out.ppi.push_back(std::move(item));
+        }
     }
 
     const frontend::JsonValue* observations = node.find("observations");

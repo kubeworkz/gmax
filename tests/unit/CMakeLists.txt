@@ -288,6 +288,16 @@ gmax_set_sanitizers(scan_frame_test)
 
 add_test(NAME scan_frame COMMAND scan_frame_test)
 
+add_executable(stil_test
+  stil_test.cpp)
+
+target_link_libraries(stil_test PRIVATE gmax_core)
+
+gmax_set_warnings(stil_test)
+gmax_set_sanitizers(stil_test)
+
+add_test(NAME stil COMMAND stil_test)
+
 add_executable(drc_test
   drc_test.cpp)
 target_link_libraries(drc_test PRIVATE gmax_core)
