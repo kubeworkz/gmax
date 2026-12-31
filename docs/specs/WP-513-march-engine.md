@@ -79,13 +79,35 @@ parameters `ADDR_W` and `DATA_W` defaulted from the shape:
 The module is generated from the sequence; there is no hand-written controller
 variant.
 
-## 5. Verification
+## 5. Command line
+
+`gmax run_bist <sequence> <rtl> [--address-bits N] [--data-bits N] [--module-name NAME]`
+runs one sequence over the built-in `ArrayMemory` model and writes the generated
+controller RTL to `<rtl>`.
+
+- `<sequence>` is `mats_plus`, `march_c_minus`, or the path of a programmable
+  sequence file. A parse error prints the file name and line number and exits 2
+  before any RTL is written.
+- The CLI bounds the model to a small memory: `--address-bits` is 1..16 (default
+  4) and `--data-bits` is 1..64 (default 8). A value out of range exits 1.
+- `--module-name` overrides the generated module name; an invalid identifier
+  exits 1.
+- Standard output prints the sequence name, memory shape, operation count, read
+  count, signature, pass or fail, and the written controller path. A failed run
+  or an unwritable output path exits 2.
+
+## 6. Verification
 
 - `bist` unit test (`tests/unit/bist_test.cpp`): shape limits, built-in
   definitions, format/parse round trip, parser errors with line numbers,
   expansion order, the CRC-32 check value (`0xcbf43926` for `"123456789"`), clean
   runs, stuck-at and 0 -> 1 transition faults on both built-ins, and generator
   input refusal.
+- `bist.cli` process test (`tests/process/bist_cli.cmake`): runs `run_bist` on
+  both built-ins and a programmable sequence file, checks the summary lines and
+  pinned signatures, checks the written RTL contents and module name, checks the
+  default 4 x 8 shape, and checks the usage (exit 1) and design (exit 2) errors
+  leave no RTL file behind.
 - `bist.rtl` process test (`tests/process/bist_rtl.cmake`): builds the generated
   MATS+ and March C- controllers for a 4-word x 4-bit macro with Icarus Verilog
   when `iverilog` and `vvp` are on `PATH`, simulates the clean memory against the
