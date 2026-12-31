@@ -1025,14 +1025,24 @@ std::string scan_netlist_verilog(const InsertResult& result) {
         out << ", " << port;
     }
     out << ");\n";
+    std::set<std::string> reg_nets;
+    for (const db::Gate& gate : top->gates) {
+        if (gate.type != db::GateType::ScanCell) {
+            continue;
+        }
+        const InsertedScanCell* record = find_cell_record(result, gate.name);
+        if (record != nullptr && record->style != "dedicated" && gate.fanins.size() >= 2) {
+            reg_nets.insert(gate.out);
+        }
+    }
     for (const std::string& port : top->inputs) {
         out << "  input " << port << ";\n";
     }
     for (const std::string& port : top->outputs) {
-        out << "  output " << port << ";\n";
+        out << "  " << (reg_nets.count(port) != 0 ? "output reg " : "output ") << port << ";\n";
     }
     for (const std::string& net : nets) {
-        out << "  wire " << net << ";\n";
+        out << "  " << (reg_nets.count(net) != 0 ? "reg " : "wire ") << net << ";\n";
     }
 
     const auto mux_expr = [](const db::Gate& gate) -> std::string {

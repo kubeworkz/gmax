@@ -85,8 +85,9 @@ gmax insert_scan <design> <liberty> <scan_cells> <scan_spec> <report>
   chain plan, achieved skew, lockups, cost function, tie-breaks, equivalence
   statement and one entry per cell.
 - `<out.v>` is a structural Verilog netlist: combinational assignments, the
-  inserted scan muxes, flip-flop `always` blocks for mux-D cells, and library
-  cell instances with scan pins for dedicated cells.
+  inserted scan muxes, flip-flop `always` blocks for mux-D cells with their
+  driven outputs or nets declared `reg`, and library cell instances with scan
+  pins for dedicated cells.
 - `<out.def>` is a DEF 5.8 scan-chain view with one component per scan cell
   and one net per chain segment. Placement is a deterministic synthetic grid:
   TBD-12 physical data is not an input yet, and the header says so.
@@ -101,6 +102,19 @@ with zero errors and zero warnings. When `GMAX_YOSYS` names the pinned Yosys it
 also runs the gate-level Verilog fixture through Yosys with the Liberty set.
 `run_drc` reports `clean: yes`, `errors: 0`, `warnings: 0`, `findings: 0`.
 
+`tests/process/scan_equiv.cmake` (ctest `scan.equiv`, run when `GMAX_YOSYS`
+names the pinned Yosys) is the library-independent `SE=0` equivalence proof.
+It runs the same 64-flop fixture through mux-D `insert_scan`, ties the scan
+enable to `0`, removes the scan-only ports from the proof interface, and uses
+Yosys `equiv_make`, `equiv_simple -seq 2` and `equiv_status -assert` to compare
+it with `tests/process/scan_equiv_gold.v`, a generic behavioral 64-register
+description of the fixture. The proof reports 64 `$equiv` cells, 64 proven and
+0 unproven (`Equivalence successfully proven!`). A negative control flips one
+functional D path in a copy of the inserted netlist and requires the same
+proof to fail with an unproven cell. The proof targets the mux-D netlist,
+which contains no library cell instances; dedicated scan cells remain covered
+by their library `test_cell` semantics.
+
 ## 6. Limits and gate status
 
 - A real grx930 netlist, Liberty set, scan-cell mapping and frozen TBD-03 scan
@@ -109,9 +123,10 @@ also runs the gate-level Verilog fixture through Yosys with the Liberty set.
 - WP-101 is not authorized and G0-D04/G0-D05 remain open; this implementation
   is the tool capability the readiness note calls the scan-cell producer, not
   a gate closure.
-- `SE=0` equivalence is recorded by construction: every inserted mux selects
-  the original D net at `SE=0` and every other control is copied unchanged. A
-  library-independent formal equivalence run (Yosys `equiv_make`/`equiv_simple`
-  or ABC `cec`) is still owed with the real TBD-01/TBD-02 library.
+- `SE=0` equivalence for mux-D insertion is proven formally on the fixture by
+  Yosys `equiv_make`/`equiv_simple` (`scan.equiv`). The fixture proof uses a
+  generic behavioral gold model and does not replace a formal equivalence run
+  against the real TBD-01/TBD-02 library, including the dedicated scan-cell
+  path.
 - No local swap pass, DEF-aware ordering, lockup insertion at compatible
   multi-clock crossings, or power-domain partition is in this slice.

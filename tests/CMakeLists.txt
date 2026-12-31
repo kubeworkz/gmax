@@ -353,6 +353,16 @@ add_test(NAME scan.cli
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/scan-cli
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/scan_cli.cmake)
 
+# WP-101/WP-102: library-independent SE=0 equivalence proof over the 64-flop
+# fixture with the pinned Yosys, including a corrupted-netlist control.
+add_test(NAME scan.equiv
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:scan_fixture>
+    -DGMAX_SOURCE_DIR=${CMAKE_SOURCE_DIR}
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/scan-equiv
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/scan_equiv.cmake)
+
 # WP-513: run_bist runs a built-in or programmable March sequence over the
 # built-in small memory model and writes the controller RTL. The process test
 # pins the summary, RTL contents, defaults, usage errors and design errors.
