@@ -354,7 +354,8 @@ add_test(NAME scan.cli
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/scan_cli.cmake)
 
 # WP-101/WP-102: library-independent SE=0 equivalence proof over the 64-flop
-# fixture with the pinned Yosys, including a corrupted-netlist control.
+# fixture for mux-D, hybrid, dedicated and hybrid-fallback insertion with the
+# pinned Yosys, each with a corrupted-netlist control.
 add_test(NAME scan.equiv
   COMMAND ${CMAKE_COMMAND}
     -DGMAX_BINARY=$<TARGET_FILE:gmax>

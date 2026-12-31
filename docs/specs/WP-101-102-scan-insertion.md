@@ -104,16 +104,21 @@ also runs the gate-level Verilog fixture through Yosys with the Liberty set.
 
 `tests/process/scan_equiv.cmake` (ctest `scan.equiv`, run when `GMAX_YOSYS`
 names the pinned Yosys) is the library-independent `SE=0` equivalence proof.
-It runs the same 64-flop fixture through mux-D `insert_scan`, ties the scan
-enable to `0`, removes the scan-only ports from the proof interface, and uses
-Yosys `equiv_make`, `equiv_simple -seq 2` and `equiv_status -assert` to compare
-it with `tests/process/scan_equiv_gold.v`, a generic behavioral 64-register
-description of the fixture. The proof reports 64 `$equiv` cells, 64 proven and
-0 unproven (`Equivalence successfully proven!`). A negative control flips one
-functional D path in a copy of the inserted netlist and requires the same
-proof to fail with an unproven cell. The proof targets the mux-D netlist,
-which contains no library cell instances; dedicated scan cells remain covered
-by their library `test_cell` semantics.
+It runs the same 64-flop fixture through mux-D, hybrid, dedicated and
+hybrid-fallback `insert_scan`, ties the scan enable to `0`, removes the
+scan-only ports from the proof interface, and uses Yosys `equiv_make`,
+`equiv_simple -seq 2` and `equiv_status -assert` to compare it with
+`tests/process/scan_equiv_gold.v`, a generic behavioral 64-register
+description of the fixture. Dedicated scan cells use the fixture library
+`test_cell` semantics from `tests/process/scan_equiv_cell_models.v`: the
+fixture `SDFF_X1` has `Q` as `test_scan_out`, `SI` as `test_scan_in`, `SE` as
+`test_scan_enable` and `D` as the `ff` next state, so `SE=1` captures `SI` and
+`SE=0` captures `D` on the rising clock edge. Each style reports 64 `$equiv`
+cells, 64 proven and 0 unproven (`Equivalence successfully proven!`). A
+negative control flips one functional D path in a copy of each inserted
+netlist and requires the same proof to fail with an unproven cell. The
+dedicated-cell model is the fixture library abstraction; it is not a formal
+proof against a real TBD-01/TBD-02 library cell.
 
 ## 6. Limits and gate status
 
@@ -123,10 +128,10 @@ by their library `test_cell` semantics.
 - WP-101 is not authorized and G0-D04/G0-D05 remain open; this implementation
   is the tool capability the readiness note calls the scan-cell producer, not
   a gate closure.
-- `SE=0` equivalence for mux-D insertion is proven formally on the fixture by
-  Yosys `equiv_make`/`equiv_simple` (`scan.equiv`). The fixture proof uses a
-  generic behavioral gold model and does not replace a formal equivalence run
-  against the real TBD-01/TBD-02 library, including the dedicated scan-cell
-  path.
+- `SE=0` equivalence for mux-D, hybrid and dedicated insertion is proven
+  formally on the fixture by Yosys `equiv_make`/`equiv_simple` (`scan.equiv`).
+  The fixture proof uses a generic behavioral gold model and fixture `test_cell`
+  cell models, and does not replace a formal equivalence run against the real
+  TBD-01/TBD-02 library cells.
 - No local swap pass, DEF-aware ordering, lockup insertion at compatible
   multi-clock crossings, or power-domain partition is in this slice.
