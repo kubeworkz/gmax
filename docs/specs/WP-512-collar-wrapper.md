@@ -88,12 +88,17 @@ pipeline stage count above 4 return errors and no text.
 
 ## 4. Command line
 
-`gmax write_collar <rtl> <report> [--address-bits N] [--data-bits N] [--module-name NAME] [--controller-module NAME] [--pipeline-stages N]`
+`gmax write_collar <rtl> <report> [--macro macro.json | --address-bits N] [--data-bits N] [--module-name NAME] [--controller-module NAME] [--pipeline-stages N]`
 writes the generated wrapper RTL to `<rtl>` and the gate-count report to `<report>`.
 
-- The CLI uses the same small-macro bounds as `run_bist`: `--address-bits` is
-  1..16 (default 4) and `--data-bits` is 1..64 (default 8). A value out of range
-  exits 1.
+- `--macro` reads the macro name and shape through the WP-511 SRAM intake. It
+  cannot be combined with `--address-bits` or `--data-bits`; that combination
+  exits 1. A missing or malformed macro document exits 2. A parsed shape outside
+  the collar bounds exits 1. Standard output prints `macro: <name>` before the
+  report line.
+- Without `--macro`, the CLI uses the same small-macro bounds as `run_bist`:
+  `--address-bits` is 1..16 (default 4) and `--data-bits` is 1..64 (default 8).
+  A value out of range exits 1.
 - `--pipeline-stages` is 0..4 (default 0). `--module-name` defaults to
   `sram_bist_wrapper` and `--controller-module` to `sram_bist_controller`. An
   invalid value or identifier exits 1 before any file is written.
@@ -124,6 +129,9 @@ writes the generated wrapper RTL to `<rtl>` and the gate-count report to `<repor
 
 `collar.cli` process test (`tests/process/collar_cli.cmake`): runs
 `write_collar` with defaults and with a custom 2 x 4 shape, two pipeline stages
-and custom module names; checks the RTL contents, the gate-count report file
-and the summary lines; checks the usage errors (exit 1) write no files and the
-unwritable RTL or report path errors (exit 2).
+and custom module names; runs it with `--macro` on a WP-511 macro document and
+one pipeline stage; checks the RTL contents, the gate-count report file and the
+summary lines; checks the usage errors (exit 1) write no files and the
+unwritable RTL or report path errors (exit 2); checks macro intake errors for a
+combined shape option, a missing file, a malformed document and a shape outside
+the collar bounds.

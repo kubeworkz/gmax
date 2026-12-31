@@ -20,7 +20,8 @@ models for one macro:
 The macro is modelled behaviourally instead of as a `BLACKBOX`; netlist
 rewriting and the design-database change to replace memory black boxes are not
 part of this slice. TBD-14 supplies the production SRAM models, and WP-512 uses
-the geometry and pin metadata.
+the geometry and pin metadata. `write_collar --macro <file>` reads this document
+for the wrapper shape and reports the macro name.
 
 ## 2. Macro intake
 

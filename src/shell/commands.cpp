@@ -27,6 +27,7 @@
 #include "core/bist/collar.h"
 #include "core/bist/controller.h"
 #include "core/bist/march.h"
+#include "core/bist/sram.h"
 #include "core/db/constraints.h"
 #include "core/db/crc32.h"
 #include "core/db/db.h"
@@ -1612,26 +1613,59 @@ ExitCode run_bist_handler(const Invocation& invocation, std::ostream& out, std::
 // WP-512: write the collar wrapper RTL for one SRAM macro and its per-macro
 // gate-count report. The shape bounds match run_bist: 1..16 address bits and
 // 1..64 data bits, default 4 x 8. Pipeline stages are 0..4, default 0.
+// `--macro` reads the shape and name through the WP-511 SRAM intake instead of
+// the shape options; the two forms cannot be combined.
 ExitCode write_collar_handler(const Invocation& invocation, std::ostream& out, std::ostream& err) {
     const std::string& rtl_path = invocation.positionals[0];
     const std::string& report_path = invocation.positionals[1];
 
+    const OptionValue* macro_option = find_option(invocation, "macro");
+    const OptionValue* address_option = find_option(invocation, "address-bits");
+    const OptionValue* data_option = find_option(invocation, "data-bits");
+    if (macro_option != nullptr && (address_option != nullptr || data_option != nullptr)) {
+        err << "gmax: --macro cannot be combined with --address-bits or --data-bits\n";
+        return ExitCode::Usage;
+    }
+
     std::uint64_t address_bits = 4;
     std::uint64_t data_bits = 8;
     std::uint64_t pipeline_stages = 0;
+    bist::MemoryShape shape;
+    std::string macro_name;
+    if (macro_option != nullptr) {
+        const bist::MacroIntakeResult intake = bist::read_macro_file(macro_option->value);
+        if (!intake.ok) {
+            for (const std::string& message : intake.errors) {
+                err << "gmax: " << message << '\n';
+            }
+            return ExitCode::Design;
+        }
+        shape = intake.macro.shape;
+        macro_name = intake.macro.name;
+        if (shape.address_bits > 16 || shape.data_bits > 64) {
+            err << "gmax: macro '" << macro_name << "' shape " << shape.address_bits << " x "
+                << shape.data_bits
+                << " is outside the write_collar bounds (address bits 1..16, data bits 1..64)\n";
+            return ExitCode::Usage;
+        }
+    } else {
+        if (address_option != nullptr) {
+            if (!parse_u64(address_option->value, address_bits) || address_bits < 1 ||
+                address_bits > 16) {
+                err << "gmax: invalid --address-bits '" << address_option->value
+                    << "', expected 1..16\n";
+                return ExitCode::Usage;
+            }
+        }
+        if (data_option != nullptr) {
+            if (!parse_u64(data_option->value, data_bits) || data_bits < 1 || data_bits > 64) {
+                err << "gmax: invalid --data-bits '" << data_option->value << "', expected 1..64\n";
+                return ExitCode::Usage;
+            }
+        }
+        shape = {static_cast<std::uint32_t>(address_bits), static_cast<std::uint32_t>(data_bits)};
+    }
     bist::WrapperOptions options;
-    if (const OptionValue* option = find_option(invocation, "address-bits")) {
-        if (!parse_u64(option->value, address_bits) || address_bits < 1 || address_bits > 16) {
-            err << "gmax: invalid --address-bits '" << option->value << "', expected 1..16\n";
-            return ExitCode::Usage;
-        }
-    }
-    if (const OptionValue* option = find_option(invocation, "data-bits")) {
-        if (!parse_u64(option->value, data_bits) || data_bits < 1 || data_bits > 64) {
-            err << "gmax: invalid --data-bits '" << option->value << "', expected 1..64\n";
-            return ExitCode::Usage;
-        }
-    }
     if (const OptionValue* option = find_option(invocation, "pipeline-stages")) {
         if (!parse_u64(option->value, pipeline_stages) ||
             pipeline_stages > bist::kMaxWrapperPipelineStages) {
@@ -1648,8 +1682,6 @@ ExitCode write_collar_handler(const Invocation& invocation, std::ostream& out, s
     }
     options.pipeline_stages = static_cast<std::uint32_t>(pipeline_stages);
 
-    const bist::MemoryShape shape{static_cast<std::uint32_t>(address_bits),
-                                  static_cast<std::uint32_t>(data_bits)};
     const bist::WrapperRtl wrapper = bist::generate_wrapper(shape, options);
     if (!wrapper.ok) {
         for (const std::string& message : wrapper.errors) {
@@ -1673,6 +1705,9 @@ ExitCode write_collar_handler(const Invocation& invocation, std::ostream& out, s
         return ExitCode::Design;
     }
 
+    if (macro_option != nullptr) {
+        out << "macro: " << macro_name << '\n';
+    }
     out << report_text << "wrapper: " << options.module_name << " written to " << rtl_path << '\n'
         << "report: written to " << report_path << '\n';
     return ExitCode::Success;
@@ -1790,6 +1825,8 @@ bool register_commands(Cli& cli, std::string& error) {
         {"report", "output gate-count report file", true},
     };
     collar_spec.options = {
+        {"macro", "macro.json",
+         "macro metadata file from the SRAM intake; replaces --address-bits and --data-bits"},
         {"address-bits", "N", "memory address bits, 1..16 (default 4)"},
         {"data-bits", "N", "memory data bits, 1..64 (default 8)"},
         {"module-name", "NAME", "wrapper module name (default sram_bist_wrapper)"},

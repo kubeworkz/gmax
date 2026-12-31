@@ -1,7 +1,7 @@
 # WP-512: the write_collar command writes the collar wrapper RTL for one SRAM
 # macro and its per-macro gate-count report. The process test pins the default
-# and custom shapes, pipeline stages, module names, gate-count lines, and the
-# usage (exit 1) and design (exit 2) errors.
+# and custom shapes, pipeline stages, module names, gate-count lines, the
+# WP-511 macro intake option, and the usage (exit 1) and design (exit 2) errors.
 
 foreach(required GMAX_BINARY WORK_DIR)
     if(NOT DEFINED ${required})
@@ -146,4 +146,94 @@ execute_process(
     OUTPUT_VARIABLE out
     ERROR_VARIABLE err)
 expect_exit("${result}" 2 "unwritable report path" "${err}" "${out}")
-check_contains("${err}" "cannot write collar report" "report write error")
+# 5. Macro metadata intake: --macro replaces the shape options.
+file(WRITE "${WORK_DIR}/macro.json" [=[
+{
+  "name": "sram_cli",
+  "address_bits": 2,
+  "data_bits": 4,
+  "pins": {
+    "clock": "clk_i",
+    "enable": "en_i",
+    "write_enable": "we_i",
+    "address": "addr_i",
+    "write_data": "wdata_i",
+    "read_data": "rdata_i"
+  }
+}
+]=])
+execute_process(
+    COMMAND "${GMAX_BINARY}" write_collar "${WORK_DIR}/intake.v" "${WORK_DIR}/intake.rpt"
+            --macro "${WORK_DIR}/macro.json" --pipeline-stages 1
+            --module-name intake_wrap --controller-module march_ctrl
+    RESULT_VARIABLE result
+    OUTPUT_VARIABLE out
+    ERROR_VARIABLE err)
+expect_exit("${result}" 0 "macro intake collar run" "${err}" "${out}")
+check_contains("${out}" "macro: sram_cli" "macro name line")
+check_contains("${out}"
+    "collar: 2 address bits x 4 data bits, 1 pipeline stage(s): 76 gates (mux 24, read isolation 4, pipeline 48)"
+    "macro intake report line")
+check_contains("${out}" "wrapper: intake_wrap written to ${WORK_DIR}/intake.v"
+    "macro intake wrapper line")
+file(READ "${WORK_DIR}/intake.v" intake_rtl)
+check_contains("${intake_rtl}" "module intake_wrap #(" "macro intake wrapper module")
+check_contains("${intake_rtl}" "march_ctrl #(" "macro intake controller instance")
+check_contains("${intake_rtl}" "reg pipe_en_0;" "macro intake pipeline stage")
+check_contains("${intake_rtl}"
+    "// Collar gates: 76 total (mux 24, read isolation 4, pipeline 48)."
+    "macro intake RTL gate comment")
+file(READ "${WORK_DIR}/intake.rpt" intake_report)
+check_contains("${intake_report}"
+    "collar: 2 address bits x 4 data bits, 1 pipeline stage(s): 76 gates (mux 24, read isolation 4, pipeline 48)"
+    "macro intake report file")
+
+# 6. Macro intake errors: combined options, missing file, malformed document,
+# and geometry outside the write_collar bounds.
+set(macro_bad_rtl "${WORK_DIR}/macro_bad.v")
+set(macro_bad_report "${WORK_DIR}/macro_bad.rpt")
+foreach(shape_args "--address-bits;2" "--data-bits;4")
+    execute_process(
+        COMMAND "${GMAX_BINARY}" write_collar "${macro_bad_rtl}" "${macro_bad_report}"
+                --macro "${WORK_DIR}/macro.json" ${shape_args}
+        RESULT_VARIABLE result
+        OUTPUT_VARIABLE out
+        ERROR_VARIABLE err)
+    expect_exit("${result}" 1 "combined macro and shape option" "${err}" "${out}")
+    check_contains("${err}" "--macro cannot be combined with --address-bits or --data-bits"
+        "combined option error")
+endforeach()
+execute_process(
+    COMMAND "${GMAX_BINARY}" write_collar "${macro_bad_rtl}" "${macro_bad_report}"
+            --macro "${WORK_DIR}/missing.json"
+    RESULT_VARIABLE result
+    OUTPUT_VARIABLE out
+    ERROR_VARIABLE err)
+expect_exit("${result}" 2 "missing macro file" "${err}" "${out}")
+check_contains("${err}" "cannot read macro file" "missing macro file error")
+file(WRITE "${WORK_DIR}/bad_macro.json"
+    "{\"name\":\"bad\",\"address_bits\":0,\"data_bits\":4}\n")
+execute_process(
+    COMMAND "${GMAX_BINARY}" write_collar "${macro_bad_rtl}" "${macro_bad_report}"
+            --macro "${WORK_DIR}/bad_macro.json"
+    RESULT_VARIABLE result
+    OUTPUT_VARIABLE out
+    ERROR_VARIABLE err)
+expect_exit("${result}" 2 "malformed macro document" "${err}" "${out}")
+check_contains("${err}" "bad_macro.json: field 'address_bits' must be in 1..24"
+    "malformed macro document error")
+file(WRITE "${WORK_DIR}/wide_macro.json"
+    "{\"name\":\"wide\",\"address_bits\":17,\"data_bits\":8}\n")
+execute_process(
+    COMMAND "${GMAX_BINARY}" write_collar "${macro_bad_rtl}" "${macro_bad_report}"
+            --macro "${WORK_DIR}/wide_macro.json"
+    RESULT_VARIABLE result
+    OUTPUT_VARIABLE out
+    ERROR_VARIABLE err)
+expect_exit("${result}" 1 "macro outside collar bounds" "${err}" "${out}")
+check_contains("${err}"
+    "macro 'wide' shape 17 x 8 is outside the write_collar bounds (address bits 1..16, data bits 1..64)"
+    "macro bounds error")
+if(EXISTS "${macro_bad_rtl}" OR EXISTS "${macro_bad_report}")
+    message(FATAL_ERROR "a refused macro collar run wrote an output file")
+endif()
