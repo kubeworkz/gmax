@@ -9,6 +9,7 @@ add_library(gmax_core STATIC
   bist/collar.cpp
   bist/controller.cpp
   bist/march.cpp
+  bist/sram.cpp
   db/constraints.cpp
   db/crc32.cpp
   db/db.cpp

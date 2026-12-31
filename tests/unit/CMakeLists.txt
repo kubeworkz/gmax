@@ -304,6 +304,14 @@ gmax_set_sanitizers(collar_test)
 
 add_test(NAME collar COMMAND collar_test)
 
+add_executable(sram_test
+  sram_test.cpp)
+target_link_libraries(sram_test PRIVATE gmax_core)
+gmax_set_warnings(sram_test)
+gmax_set_sanitizers(sram_test)
+
+add_test(NAME sram COMMAND sram_test)
+
 add_executable(bist_rtl_fixture
   bist_rtl_fixture.cpp)
 target_link_libraries(bist_rtl_fixture PRIVATE gmax_core)
