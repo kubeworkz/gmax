@@ -1,6 +1,6 @@
 # WP-512 — Collar and wrapper model for one SRAM macro
 
-- Status: first slice implemented, awaiting review.
+- Status: implemented, awaiting review.
 - Owner: DFT.
 - Package: WP-512 *Collar and wrapper generation* (plan section 8.3, 16 ew).
 - Depends on: WP-511 (SRAM intake and fault models) is not landed. This slice
@@ -15,13 +15,17 @@ macro:
 - a combinational macro-port mux from the functional port and the BIST
   controller port, selected by `bist_en`;
 - a behavioural `CollarModel` around the shared `ArrayMemory` array with
-  functional and BIST ports;
+  functional and BIST ports and optional functional pipeline stages;
 - `generate_wrapper`, which emits a Verilog-2001 wrapper module that instantiates
-  the WP-513 controller and muxes its memory port onto the macro interface.
+  the WP-513 controller, muxes its memory port onto the macro interface and can
+  register the functional port input path;
+- `collar_gate_count` and `collar_gate_report`, the per-macro collar gate count
+  in two-input gate equivalents.
 
 This slice covers address/data/control muxing, functional-mode bypass,
-clock/reset pass-through and the BIST-mode pin model. Pipeline registers and the
-collar gate-count report are not part of this slice.
+clock/reset pass-through, the BIST-mode pin model, optional pipeline stages and
+the collar gate-count report. The comparator is inside the WP-513 controller.
+The SRAM intake and fault models stay in WP-511.
 
 ## 2. Mode behaviour
 
@@ -38,10 +42,37 @@ functional mode after `bist_en` returns to zero. The wrapper uses the same clock
 and reset for the controller and the macro; functional mode does not reset or
 clear the controller.
 
+## 2.1 Pipeline stages
+
+`WrapperOptions::pipeline_stages` (0..4, default 0) registers the functional
+port inputs (`func_en`, `func_we`, `func_addr`, `func_wdata`) before the mux. A
+functional write or address therefore reaches the macro after the configured
+number of clock cycles. The BIST controller path stays direct because the WP-513
+controller has no wait states and expects the combinational memory read
+contract. While `bist_en` is high the functional pipeline is held clear, so a
+request captured before a mode switch cannot reach the macro afterwards.
+`CollarModel` models the same pipeline through `functional_cycle`; existing
+combinational helpers keep zero-stage behaviour.
+
+## 2.2 Gate-count report
+
+The count excludes the BIST controller and the SRAM macro and uses two-input
+gate equivalents:
+
+- bypass mux: `(2 + address_bits + data_bits)` 2:1 muxes (enable, write,
+  address, write data), 3 gate equivalents each;
+- read isolation: `data_bits` AND gates on the functional read path;
+- pipeline: `pipeline_stages * (2 + address_bits + data_bits)` flops, 6 gate
+  equivalents each.
+
+`collar_gate_report` prints one deterministic line per macro with the total and
+the three parts. The generated wrapper header carries the same counts.
+
 ## 3. Wrapper interface
 
 `generate_wrapper(shape, options)` emits one module (default `sram_bist_wrapper`)
-with parameters `ADDR_W` and `DATA_W` defaulted from the shape:
+with parameters `ADDR_W` and `DATA_W` defaulted from the shape and
+`options.pipeline_stages` from 0 to 4:
 
 - macro side: `mem_en`, `mem_we`, `mem_addr`, `mem_wdata`, `mem_rdata` (the same
   combinational read contract as the WP-513 controller);
@@ -52,8 +83,8 @@ with parameters `ADDR_W` and `DATA_W` defaulted from the shape:
 
 `options.controller_module` must match the module name passed to
 `generate_controller`; `options.module_name` names the wrapper. Both must be
-Verilog identifiers (letters, digits, `_`). Invalid names or an invalid shape
-return errors and no text.
+Verilog identifiers (letters, digits, `_`). Invalid names, an invalid shape or a
+pipeline stage count above 4 return errors and no text.
 
 ## 4. Verification
 
@@ -69,4 +100,9 @@ return errors and no text.
   functional mode restores the bypass without losing data;
 - wrapper RTL: required ports, controller instantiation and connections, mux
   branches, functional read isolation, determinism, custom names, and refusal of
-  invalid names or shape.
+  invalid names or shape;
+- gate count: zero, one and four pipeline stages on a 2 x 4 macro, report line,
+  invalid shape and stage count above four;
+- pipeline: zero-stage default wrapper, one- and two-stage wrapper register
+  chains and mux selection, refusal above four stages, model write/read latency,
+  and pipeline clearing on BIST mode entry.

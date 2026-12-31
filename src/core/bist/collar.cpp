@@ -1,6 +1,5 @@
 #include "core/bist/collar.h"
 
-#include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <sstream>
@@ -46,7 +45,9 @@ MacroRequest mux_macro_request(const bool bist_enable, const FunctionalRequest& 
     return {functional.enable, functional.write, functional.address, functional.write_data};
 }
 
-CollarModel::CollarModel(const MemoryShape shape) : shape_(shape), memory_(shape) {}
+CollarModel::CollarModel(const MemoryShape shape, const std::uint32_t pipeline_stages)
+    : shape_(shape), memory_(shape), pipeline_stages_(pipeline_stages), pipeline_(pipeline_stages) {
+}
 
 void CollarModel::set_bist_enable(const bool enabled) { bist_enable_ = enabled; }
 
@@ -54,12 +55,43 @@ bool CollarModel::bist_enable() const { return bist_enable_; }
 
 MemoryShape CollarModel::shape() const { return shape_; }
 
+std::uint32_t CollarModel::pipeline_stages() const { return pipeline_stages_; }
+
+std::vector<std::uint8_t> CollarModel::functional_cycle(const FunctionalCycle& cycle) {
+    const FunctionalRequest input{cycle.enable, cycle.write, cycle.address, cycle.write_data};
+    if (bist_enable_) {
+        // The wrapper holds the functional pipeline clear while BIST owns the
+        // macro, so a mode switch does not release a stale functional request.
+        for (FunctionalRequest& stage : pipeline_) {
+            stage = {};
+        }
+        return zeros(shape_.data_bits);
+    }
+    FunctionalRequest output = input;
+    if (pipeline_stages_ > 0) {
+        output = pipeline_.back();
+        for (std::size_t index = pipeline_.size() - 1; index > 0; --index) {
+            pipeline_[index] = pipeline_[index - 1];
+        }
+        pipeline_.front() = input;
+    }
+    if (!address_in_range(shape_, output.address)) {
+        return zeros(shape_.data_bits);
+    }
+    if (output.enable && output.write) {
+        memory_.write(output.address, output.write_data);
+    }
+    std::vector<std::uint8_t> bits;
+    memory_.read(output.address, bits);
+    return bits;
+}
+
 bool CollarModel::functional_write(const std::uint32_t address,
                                    const std::vector<std::uint8_t>& data) {
     if (bist_enable_ || !address_in_range(shape_, address)) {
         return false;
     }
-    memory_.write(address, data);
+    (void)functional_cycle({true, true, address, data});
     return true;
 }
 
@@ -67,9 +99,7 @@ std::vector<std::uint8_t> CollarModel::functional_read(const std::uint32_t addre
     if (bist_enable_ || !address_in_range(shape_, address)) {
         return zeros(shape_.data_bits);
     }
-    std::vector<std::uint8_t> bits;
-    memory_.read(address, bits);
-    return bits;
+    return functional_cycle({true, false, address, {}});
 }
 
 bool CollarModel::bist_write(const std::uint32_t address, const std::vector<std::uint8_t>& data) {
@@ -91,6 +121,32 @@ std::vector<std::uint8_t> CollarModel::bist_read(const std::uint32_t address) {
 
 const ArrayMemory& CollarModel::memory() const { return memory_; }
 
+CollarGateCount collar_gate_count(const MemoryShape shape, const std::uint32_t pipeline_stages) {
+    CollarGateCount count;
+    if (!shape.valid() || pipeline_stages > kMaxWrapperPipelineStages) {
+        return count;
+    }
+    count.address_bits = shape.address_bits;
+    count.data_bits = shape.data_bits;
+    count.pipeline_stages = pipeline_stages;
+    count.bypass_mux_bits = 2 + shape.address_bits + shape.data_bits;
+    count.bypass_mux_gates = count.bypass_mux_bits * 3;
+    count.read_isolation_gates = shape.data_bits;
+    count.pipeline_flops = pipeline_stages * count.bypass_mux_bits;
+    count.pipeline_gates = count.pipeline_flops * 6;
+    count.total_gates = count.bypass_mux_gates + count.read_isolation_gates + count.pipeline_gates;
+    return count;
+}
+
+std::string collar_gate_report(const CollarGateCount& count) {
+    std::ostringstream out;
+    out << "collar: " << count.address_bits << " address bits x " << count.data_bits
+        << " data bits, " << count.pipeline_stages << " pipeline stage(s): " << count.total_gates
+        << " gates (mux " << count.bypass_mux_gates << ", read isolation "
+        << count.read_isolation_gates << ", pipeline " << count.pipeline_gates << ")\n";
+    return out.str();
+}
+
 WrapperRtl generate_wrapper(MemoryShape shape, const WrapperOptions& options) {
     WrapperRtl result;
     if (!shape.valid()) {
@@ -105,14 +161,32 @@ WrapperRtl generate_wrapper(MemoryShape shape, const WrapperOptions& options) {
         result.errors.push_back("controller module name '" + options.controller_module +
                                 "' is not an identifier ([A-Za-z_][A-Za-z0-9_]*)");
     }
+    if (options.pipeline_stages > kMaxWrapperPipelineStages) {
+        result.errors.push_back("pipeline stages " + std::to_string(options.pipeline_stages) +
+                                " is outside 0.." + std::to_string(kMaxWrapperPipelineStages));
+    }
     if (!result.errors.empty()) {
         return result;
     }
+
+    const CollarGateCount gates = collar_gate_count(shape, options.pipeline_stages);
+    const std::uint32_t stages = options.pipeline_stages;
+    const std::string func_en = stages == 0 ? "func_en" : "pipe_en_" + std::to_string(stages - 1);
+    const std::string func_we = stages == 0 ? "func_we" : "pipe_we_" + std::to_string(stages - 1);
+    const std::string func_addr =
+        stages == 0 ? "func_addr" : "pipe_addr_" + std::to_string(stages - 1);
+    const std::string func_wdata =
+        stages == 0 ? "func_wdata" : "pipe_wdata_" + std::to_string(stages - 1);
 
     std::ostringstream out;
     out << "// Generated by gmax WP-512 collar wrapper; do not edit by hand.\n"
         << "// Macro: " << shape.address_bits << " address bits x " << shape.data_bits
         << " data bits.\n"
+        << "// Collar gates: " << gates.total_gates << " total (mux " << gates.bypass_mux_gates
+        << ", read isolation " << gates.read_isolation_gates << ", pipeline "
+        << gates.pipeline_gates << ").\n"
+        << "// Functional pipeline: " << stages
+        << " stage(s); the BIST controller path stays direct.\n"
         << "// bist_en = 0: functional port bypasses the controller to the macro.\n"
         << "// bist_en = 1: the BIST controller drives the macro and the functional port is "
            "isolated.\n"
@@ -142,8 +216,17 @@ WrapperRtl generate_wrapper(MemoryShape shape, const WrapperOptions& options) {
         << "wire ctrl_en;\n"
         << "wire ctrl_we;\n"
         << "wire [ADDR_W-1:0] ctrl_addr;\n"
-        << "wire [DATA_W-1:0] ctrl_wdata;\n\n"
-        << options.controller_module << " #(\n"
+        << "wire [DATA_W-1:0] ctrl_wdata;\n\n";
+    for (std::uint32_t stage = 0; stage < stages; ++stage) {
+        out << "reg pipe_en_" << stage << ";\n"
+            << "reg pipe_we_" << stage << ";\n"
+            << "reg [ADDR_W-1:0] pipe_addr_" << stage << ";\n"
+            << "reg [DATA_W-1:0] pipe_wdata_" << stage << ";\n";
+    }
+    if (stages > 0) {
+        out << '\n';
+    }
+    out << options.controller_module << " #(\n"
         << "  .ADDR_W(ADDR_W),\n"
         << "  .DATA_W(DATA_W)\n"
         << ") u_bist_controller (\n"
@@ -159,18 +242,48 @@ WrapperRtl generate_wrapper(MemoryShape shape, const WrapperOptions& options) {
         << "  .mem_addr(ctrl_addr),\n"
         << "  .mem_wdata(ctrl_wdata),\n"
         << "  .mem_rdata(mem_rdata)\n"
-        << ");\n\n"
-        << "always @* begin\n"
+        << ");\n\n";
+    if (stages > 0) {
+        out << "always @(posedge clk or negedge rst_n) begin\n"
+            << "  if (!rst_n) begin\n";
+        for (std::uint32_t stage = 0; stage < stages; ++stage) {
+            out << "    pipe_en_" << stage << " <= 1'b0;\n"
+                << "    pipe_we_" << stage << " <= 1'b0;\n"
+                << "    pipe_addr_" << stage << " <= {ADDR_W{1'b0}};\n"
+                << "    pipe_wdata_" << stage << " <= {DATA_W{1'b0}};\n";
+        }
+        out << "  end else if (bist_en) begin\n";
+        for (std::uint32_t stage = 0; stage < stages; ++stage) {
+            out << "    pipe_en_" << stage << " <= 1'b0;\n"
+                << "    pipe_we_" << stage << " <= 1'b0;\n"
+                << "    pipe_addr_" << stage << " <= {ADDR_W{1'b0}};\n"
+                << "    pipe_wdata_" << stage << " <= {DATA_W{1'b0}};\n";
+        }
+        out << "  end else begin\n"
+            << "    pipe_en_0 <= func_en;\n"
+            << "    pipe_we_0 <= func_we;\n"
+            << "    pipe_addr_0 <= func_addr;\n"
+            << "    pipe_wdata_0 <= func_wdata;\n";
+        for (std::uint32_t stage = 1; stage < stages; ++stage) {
+            out << "    pipe_en_" << stage << " <= pipe_en_" << stage - 1 << ";\n"
+                << "    pipe_we_" << stage << " <= pipe_we_" << stage - 1 << ";\n"
+                << "    pipe_addr_" << stage << " <= pipe_addr_" << stage - 1 << ";\n"
+                << "    pipe_wdata_" << stage << " <= pipe_wdata_" << stage - 1 << ";\n";
+        }
+        out << "  end\n"
+            << "end\n\n";
+    }
+    out << "always @* begin\n"
         << "  if (bist_en) begin\n"
         << "    mem_en = ctrl_en;\n"
         << "    mem_we = ctrl_we;\n"
         << "    mem_addr = ctrl_addr;\n"
         << "    mem_wdata = ctrl_wdata;\n"
         << "  end else begin\n"
-        << "    mem_en = func_en;\n"
-        << "    mem_we = func_we;\n"
-        << "    mem_addr = func_addr;\n"
-        << "    mem_wdata = func_wdata;\n"
+        << "    mem_en = " << func_en << ";\n"
+        << "    mem_we = " << func_we << ";\n"
+        << "    mem_addr = " << func_addr << ";\n"
+        << "    mem_wdata = " << func_wdata << ";\n"
         << "  end\n"
         << "end\n\n"
         << "assign func_rdata = bist_en ? {DATA_W{1'b0}} : mem_rdata;\n\n"
