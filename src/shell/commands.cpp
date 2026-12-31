@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <ostream>
@@ -22,6 +24,8 @@
 #include "core/atpg/fault_list.h"
 #include "core/atpg/podem.h"
 #include "core/atpg/sat.h"
+#include "core/bist/controller.h"
+#include "core/bist/march.h"
 #include "core/db/constraints.h"
 #include "core/db/crc32.h"
 #include "core/db/db.h"
@@ -1512,6 +1516,98 @@ ExitCode run_drc_handler(const Invocation& invocation, std::ostream& out, std::o
     return drc_report.errors == 0 ? ExitCode::Success : ExitCode::Drc;
 }
 
+// WP-513: run a March sequence over the built-in array memory model and write
+// the generated BIST controller RTL. The sequence argument is either a built-in
+// name (`mats_plus` or `march_c_minus`) or the path of a programmable sequence
+// file. The CLI bounds the model to a small memory: 1..16 address bits and
+// 1..64 data bits, default 4 x 8.
+ExitCode run_bist_handler(const Invocation& invocation, std::ostream& out, std::ostream& err) {
+    const std::string& sequence_arg = invocation.positionals[0];
+    const std::string& rtl_path = invocation.positionals[1];
+
+    std::uint64_t address_bits = 4;
+    std::uint64_t data_bits = 8;
+    std::string module_name = "sram_bist_controller";
+    if (const OptionValue* option = find_option(invocation, "address-bits")) {
+        if (!parse_u64(option->value, address_bits) || address_bits < 1 || address_bits > 16) {
+            err << "gmax: invalid --address-bits '" << option->value << "', expected 1..16\n";
+            return ExitCode::Usage;
+        }
+    }
+    if (const OptionValue* option = find_option(invocation, "data-bits")) {
+        if (!parse_u64(option->value, data_bits) || data_bits < 1 || data_bits > 64) {
+            err << "gmax: invalid --data-bits '" << option->value << "', expected 1..64\n";
+            return ExitCode::Usage;
+        }
+    }
+    if (const OptionValue* option = find_option(invocation, "module-name")) {
+        module_name = option->value;
+    }
+
+    bist::MarchSequence sequence;
+    if (sequence_arg == "mats_plus") {
+        sequence = bist::mats_plus();
+    } else if (sequence_arg == "march_c_minus") {
+        sequence = bist::march_c_minus();
+    } else {
+        std::ifstream file(sequence_arg, std::ios::binary);
+        if (!file) {
+            err << "gmax: cannot read sequence '" << sequence_arg << "'\n";
+            return ExitCode::Design;
+        }
+        const std::string text((std::istreambuf_iterator<char>(file)),
+                               std::istreambuf_iterator<char>());
+        if (file.bad()) {
+            err << "gmax: cannot read sequence '" << sequence_arg << "'\n";
+            return ExitCode::Design;
+        }
+        const bist::SequenceParseResult parsed = bist::parse_sequence(text);
+        if (!parsed.ok) {
+            for (const std::string& message : parsed.errors) {
+                err << "gmax: " << sequence_arg << ": " << message << '\n';
+            }
+            return ExitCode::Design;
+        }
+        sequence = parsed.sequence;
+    }
+
+    const bist::MemoryShape shape{static_cast<std::uint32_t>(address_bits),
+                                  static_cast<std::uint32_t>(data_bits)};
+    bist::ControllerOptions options;
+    options.module_name = module_name;
+    const bist::ControllerRtl rtl = bist::generate_controller(sequence, shape, options);
+    if (!rtl.ok) {
+        for (const std::string& message : rtl.errors) {
+            err << "gmax: " << message << '\n';
+        }
+        return ExitCode::Usage;
+    }
+
+    bist::ArrayMemory memory(shape);
+    const bist::MarchResult result = bist::run_march(sequence, shape, memory);
+    if (!result.ok) {
+        err << "gmax: " << result.error << '\n';
+        return ExitCode::Design;
+    }
+
+    const db::Status written = report::write_text(rtl_path, rtl.text);
+    if (!written.ok()) {
+        err << "gmax: cannot write controller RTL '" << rtl_path << "': " << written.message()
+            << '\n';
+        return ExitCode::Design;
+    }
+
+    out << "bist: sequence " << sequence.name << '\n'
+        << "bist: memory " << shape.address_bits << " address bits x " << shape.data_bits
+        << " data bits\n"
+        << "bist: operations " << result.operations << '\n'
+        << "bist: reads " << result.read_operations << '\n'
+        << "bist: signature " << report::hex32(result.signature) << '\n'
+        << "bist: " << (result.passed ? "pass" : "fail") << '\n'
+        << "bist: controller " << module_name << " written to " << rtl_path << '\n';
+    return result.passed ? ExitCode::Success : ExitCode::Design;
+}
+
 }  // namespace
 
 bool register_commands(Cli& cli, std::string& error) {
@@ -1595,6 +1691,23 @@ bool register_commands(Cli& cli, std::string& error) {
         {"scan-map", "map.json", "scan chain map; derived from the scan cells when absent"},
     };
     if (!cli.add_command(std::move(drc_spec), run_drc_handler, error)) {
+        return false;
+    }
+
+    CommandSpec bist_spec;
+    bist_spec.name = "run_bist";
+    bist_spec.summary =
+        "run a March sequence on the built-in memory model and write the BIST controller RTL";
+    bist_spec.positionals = {
+        {"sequence", "mats_plus, march_c_minus or a programmable sequence file", true},
+        {"rtl", "output Verilog controller file", true},
+    };
+    bist_spec.options = {
+        {"address-bits", "N", "memory address bits, 1..16 (default 4)"},
+        {"data-bits", "N", "memory data bits, 1..64 (default 8)"},
+        {"module-name", "NAME", "controller module name (default sram_bist_controller)"},
+    };
+    if (!cli.add_command(std::move(bist_spec), run_bist_handler, error)) {
         return false;
     }
     return cli.add_command(std::move(smoke_spec), sat_smoke_handler, error);

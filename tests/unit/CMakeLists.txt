@@ -282,10 +282,22 @@ add_test(NAME scan_frame COMMAND scan_frame_test)
 
 add_executable(drc_test
   drc_test.cpp)
-
 target_link_libraries(drc_test PRIVATE gmax_core)
-
 gmax_set_warnings(drc_test)
 gmax_set_sanitizers(drc_test)
 
 add_test(NAME drc COMMAND drc_test)
+
+add_executable(bist_test
+  bist_test.cpp)
+target_link_libraries(bist_test PRIVATE gmax_core)
+gmax_set_warnings(bist_test)
+gmax_set_sanitizers(bist_test)
+
+add_test(NAME bist COMMAND bist_test)
+
+add_executable(bist_rtl_fixture
+  bist_rtl_fixture.cpp)
+target_link_libraries(bist_rtl_fixture PRIVATE gmax_core)
+gmax_set_warnings(bist_rtl_fixture)
+gmax_set_sanitizers(bist_rtl_fixture)

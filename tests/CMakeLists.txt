@@ -330,3 +330,29 @@ add_test(NAME cli.sat-smoke
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-sat-smoke
     -DGMAX_REPORTS_DIR=${GMAX_REPORTS_DIR}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/sat_smoke.cmake)
+
+# WP-513: run_bist runs a built-in or programmable March sequence over the
+# built-in small memory model and writes the controller RTL. The process test
+# pins the summary, RTL contents, defaults, usage errors and design errors.
+add_test(NAME bist.cli
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/bist-cli
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/bist_cli.cmake)
+
+# WP-513: the generated MATS+ and March C- BIST controllers are compiled with
+# Icarus Verilog and simulated over a small memory. The clean run must match
+# the March engine's CRC-32 signature and a stuck-at cell must raise fail. The
+# test registers only when both iverilog and vvp are on PATH.
+find_program(GMAX_IVERILOG NAMES iverilog)
+find_program(GMAX_VVP NAMES vvp)
+if(GMAX_IVERILOG AND GMAX_VVP)
+  add_test(NAME bist.rtl
+    COMMAND ${CMAKE_COMMAND}
+      -DGMAX_IVERILOG=${GMAX_IVERILOG}
+      -DGMAX_VVP=${GMAX_VVP}
+      -DFIXTURE_BINARY=$<TARGET_FILE:bist_rtl_fixture>
+      -DTESTBENCH=${CMAKE_CURRENT_SOURCE_DIR}/process/bist_controller_tb.v
+      -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/bist-rtl
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/process/bist_rtl.cmake)
+endif()
