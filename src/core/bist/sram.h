@@ -34,7 +34,10 @@ struct SramMacro {
     MemoryShape shape;
     MacroPins pins;
 
-    friend bool operator==(const SramMacro&, const SramMacro&) = default;
+    friend bool operator==(const SramMacro& left, const SramMacro& right) {
+        return left.name == right.name && left.shape.address_bits == right.shape.address_bits &&
+               left.shape.data_bits == right.shape.data_bits && left.pins == right.pins;
+    }
 };
 
 struct MacroIntakeResult {
