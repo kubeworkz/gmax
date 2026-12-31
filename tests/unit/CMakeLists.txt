@@ -296,6 +296,14 @@ gmax_set_sanitizers(bist_test)
 
 add_test(NAME bist COMMAND bist_test)
 
+add_executable(collar_test
+  collar_test.cpp)
+target_link_libraries(collar_test PRIVATE gmax_core)
+gmax_set_warnings(collar_test)
+gmax_set_sanitizers(collar_test)
+
+add_test(NAME collar COMMAND collar_test)
+
 add_executable(bist_rtl_fixture
   bist_rtl_fixture.cpp)
 target_link_libraries(bist_rtl_fixture PRIVATE gmax_core)
