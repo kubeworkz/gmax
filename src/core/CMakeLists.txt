@@ -36,7 +36,8 @@ add_library(gmax_core STATIC
   pattern/replay.cpp
   report/report.cpp
   sim/fault.cpp
-  sim/logic.cpp)
+  sim/logic.cpp
+  sim/memory.cpp)
 
 target_include_directories(gmax_core PUBLIC "${CMAKE_SOURCE_DIR}/src")
 

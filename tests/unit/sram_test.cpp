@@ -16,9 +16,12 @@
 #include "core/bist/march.h"
 #include "core/bist/sram.h"
 #include "core/db/db.h"
+#include "core/sim/logic.h"
+#include "core/sim/memory.h"
 
 namespace bist = gmax::bist;
 namespace db = gmax::db;
+namespace sim = gmax::sim;
 
 namespace {
 
@@ -504,6 +507,120 @@ void test_database_attachment() {
     std::filesystem::remove(path);
 }
 
+db::NetId named_net(const db::DesignDb& database, const std::string& name) {
+    for (db::NetId net = 0; net < database.flat().net_count(); ++net) {
+        if (database.strings().at(database.flat().name_id[net]) == name) {
+            return net;
+        }
+    }
+    return db::kInvalidId;
+}
+
+void test_memory_simulation() {
+    db::DesignDb database;
+    database.design() = macro_design();
+    expect(database.flatten().ok(), "simulation fixture flattens");
+    const bist::MacroIntakeResult parsed =
+        bist::parse_macro("{\"name\":\"sram_a\",\"address_bits\":2,\"data_bits\":4}");
+    expect(parsed.ok, "simulation macro parses");
+    const bist::MemoryAttachResult attached = bist::attach_memory(database, parsed.macro);
+    expect(attached.ok, "simulation macro attaches");
+
+    sim::MemorySimulator simulator;
+    const db::Status created = sim::MemorySimulator::create(database, simulator);
+    expect(created.ok(), "memory simulator is created from the attached database");
+    if (!created.ok()) {
+        std::cerr << "  " << created.message() << std::endl;
+        return;
+    }
+    expect(simulator.model_count() == 1 && simulator.memory_gate_count() == 1,
+           "simulator binds one model and one MEMORY gate");
+    expect(simulator.model("sram_a") != nullptr && simulator.model("sram_b") == nullptr,
+           "simulator exposes only attached macro models");
+
+    const db::NetId clk = named_net(database, "clk");
+    const db::NetId en = named_net(database, "en");
+    const db::NetId we = named_net(database, "we");
+    const db::NetId addr = named_net(database, "addr");
+    const db::NetId wdata = named_net(database, "wdata");
+    const db::NetId rdata = named_net(database, "rdata");
+    const db::NetId other_rdata = named_net(database, "other_rdata");
+    expect(clk != db::kInvalidId && en != db::kInvalidId && we != db::kInvalidId &&
+               addr != db::kInvalidId && wdata != db::kInvalidId && rdata != db::kInvalidId &&
+               other_rdata != db::kInvalidId,
+           "simulation nets exist");
+
+    std::vector<sim::Logic4> values(database.flat().net_count(), sim::Logic4::X);
+    values[clk] = sim::Logic4::One;
+    values[en] = sim::Logic4::Zero;
+    values[we] = sim::Logic4::Zero;
+    values[addr] = sim::Logic4::Zero;
+    values[wdata] = sim::Logic4::Zero;
+    expect(simulator.evaluate(values).ok(), "idle memory evaluation succeeds");
+    expect(values[rdata] == sim::Logic4::Zero && values[other_rdata] == sim::Logic4::X,
+           "idle read returns word 0 and an unattached BLACKBOX stays X");
+
+    values[en] = sim::Logic4::One;
+    values[we] = sim::Logic4::One;
+    values[addr] = sim::Logic4::One;
+    values[wdata] = sim::Logic4::One;
+    expect(simulator.evaluate(values).ok(), "memory write evaluation succeeds");
+    expect(values[rdata] == sim::Logic4::One, "write returns the written data bit");
+
+    values[we] = sim::Logic4::Zero;
+    values[wdata] = sim::Logic4::X;
+    expect(simulator.evaluate(values).ok(), "memory read evaluation succeeds");
+    expect(values[rdata] == sim::Logic4::One, "write persists for the next read");
+    values[addr] = sim::Logic4::Zero;
+    expect(simulator.evaluate(values).ok(), "other-word read succeeds");
+    expect(values[rdata] == sim::Logic4::Zero, "word 0 keeps its old value");
+
+    values[en] = sim::Logic4::Zero;
+    values[we] = sim::Logic4::One;
+    values[addr] = sim::Logic4::Zero;
+    values[wdata] = sim::Logic4::One;
+    expect(simulator.evaluate(values).ok(), "disabled write evaluation succeeds");
+    expect(values[rdata] == sim::Logic4::Zero, "enable low does not write");
+    values[en] = sim::Logic4::One;
+    values[we] = sim::Logic4::Zero;
+    values[addr] = sim::Logic4::One;
+    expect(simulator.evaluate(values).ok(), "read after disabled write succeeds");
+    expect(values[rdata] == sim::Logic4::One, "word 1 survives a disabled write");
+
+    values[en] = sim::Logic4::X;
+    values[we] = sim::Logic4::One;
+    values[addr] = sim::Logic4::Zero;
+    values[wdata] = sim::Logic4::Zero;
+    expect(simulator.evaluate(values).ok(), "unknown-enable evaluation succeeds");
+    expect(values[rdata] == sim::Logic4::X, "unknown enable returns X");
+    values[en] = sim::Logic4::One;
+    values[we] = sim::Logic4::Zero;
+    values[addr] = sim::Logic4::X;
+    expect(simulator.evaluate(values).ok(), "unknown-address evaluation succeeds");
+    expect(values[rdata] == sim::Logic4::X, "unknown address returns X");
+    values[we] = sim::Logic4::One;
+    values[addr] = sim::Logic4::One;
+    values[wdata] = sim::Logic4::X;
+    expect(simulator.evaluate(values).ok(), "unknown-write-data evaluation succeeds");
+    expect(values[rdata] == sim::Logic4::X, "unknown write data returns X");
+    values[we] = sim::Logic4::Zero;
+    values[wdata] = sim::Logic4::Zero;
+    expect(simulator.evaluate(values).ok(), "read after X write succeeds");
+    expect(values[rdata] == sim::Logic4::One, "unknown write data does not change memory");
+
+    if (bist::SramMemory* model = simulator.model("sram_a")) {
+        model->add_fault(bist::stuck_at_fault(1, 0, 0));
+    }
+    values[addr] = sim::Logic4::One;
+    expect(simulator.evaluate(values).ok(), "faulted memory evaluation succeeds");
+    expect(values[rdata] == sim::Logic4::Zero, "injected stuck-at fault reaches gate output");
+
+    // The original evaluate() keeps treating MEMORY as an opaque boundary.
+    values[rdata] = sim::Logic4::One;
+    expect(sim::evaluate(database.flat(), values).ok(), "plain evaluate still succeeds");
+    expect(values[rdata] == sim::Logic4::X, "plain evaluate still returns X for MEMORY");
+}
+
 }  // namespace
 
 int main() {
@@ -515,6 +632,7 @@ int main() {
     test_word_line();
     test_march_detection();
     test_database_attachment();
+    test_memory_simulation();
     if (failures != 0) {
         std::cerr << failures << " failure(s)" << std::endl;
         return 1;

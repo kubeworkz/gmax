@@ -20,6 +20,8 @@ models for one macro:
   `BLACKBOX` gates with `MEMORY` gates and stores per-macro metadata;
 - `memory_model` that rebuilds the behavioural `SramMemory` for an attached macro
   from its stored database metadata;
+- `sim::MemorySimulator`, which evaluates scalar gate-level simulation with the
+  bound attached `SramMemory` in place of X for `MEMORY` gates;
 - `read_macro`, which reports one macro document or attaches it to a `.dfdb`.
 
 TBD-14 supplies the production SRAM models; this slice uses the intake document
@@ -97,10 +99,21 @@ WP-511 makes SRAM macro instances leave `BLACKBOX` in the design database:
   constraints) or 1.6 (constraints) layout and bytes.
 - `bist::memory_model(database, name)` returns the behavioural `SramMemory`
   built from the stored metadata, or `nullopt` when the macro is not attached.
-- In simulation and ATPG, `MEMORY` is an opaque boundary like `BLACKBOX`: its
-  output is X and it is not a combinational gate. Scan DRC boundary handling
-  includes it, while the black-box-specific rules DFT007 and DFT018 stay keyed
-  to `BLACKBOX` because the macro now has a behavioural model.
+- `sim::MemorySimulator` (`src/core/sim/memory.h/.cpp`) is the scalar
+  gate-level evaluator for attached SRAM models. It binds each attached macro's
+  `SramMemory` to the `MEMORY` gates that drive its read-data pin. Its scalar
+  `evaluate()` uses the collar's zero-stage functional contract: enable low
+  skips the write and still reads, enable and write-enable high write the
+  address then read it back, and an unknown control, address or write data
+  returns X without writing. Each port is one scalar net, so bit 0 carries the
+  address, write data and read data. The clock net is not sampled because
+  `evaluate()` has no edge semantics. Writes and injected faults persist across
+  `evaluate()` calls. A `MEMORY` gate without a bound model and every `BLACKBOX`
+  gate still return X.
+- Plain `sim::evaluate()` and ATPG keep treating `MEMORY` as an opaque boundary
+  like `BLACKBOX`: its output is X and it is not a combinational gate. Scan DRC
+  boundary handling includes it, while the black-box-specific rules DFT007 and
+  DFT018 stay keyed to `BLACKBOX` because the macro now has a behavioural model.
 
 `gmax read_macro <macro.json> [--design <in.dfdb> --output <out.dfdb>]` prints
 the macro name, shape and pins. With both options it attaches the metadata and
@@ -133,7 +146,13 @@ files, a load/save failure or a refused attach exit 2; an unpaired or same-path
   stuck-at fault is detected;
 - persistence: metadata and `MEMORY` gates round-trip through `.dfdb` 1.7
   byte-identically, the loaded database still supplies the model, and a database
-  without memory metadata still writes 1.3.
+  without memory metadata still writes 1.3;
+- memory simulation: `MemorySimulator::create` binds one attached model and one
+  `MEMORY` gate, exposes only the attached macro model, writes and reads through
+  the gate's scalar nets with writes persisting, keeps another word and a
+  disabled write from changing memory, returns X for unknown enable, address or
+  write data without writing, propagates an injected stuck-at fault, leaves an
+  unattached `BLACKBOX` at X, and leaves plain `sim::evaluate()` returning X.
 
 `macro.cli` process test (`tests/process/read_macro.cmake`): builds a design with
 one `sram_a` instance and one untouched black-box module, checks report-only
