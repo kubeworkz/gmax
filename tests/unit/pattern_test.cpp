@@ -38,6 +38,7 @@ pattern::PatternSet make_set() {
     detected.id = 1;
     detected.fault = sim::Fault{21, sim::StuckValue::Zero};
     detected.fault_name = "n_b";
+    detected.covers = {1};
     detected.cycle = 1;
     detected.group = 0;
     detected.drive = {{"clk_a", sim::Logic4::X}, {"d", sim::Logic4::One}};
@@ -226,9 +227,11 @@ int main() {
     const pattern::PatternSet set = make_set();
     const std::string json = report::patterns_json(set);
 
-    expect(json.find(R"J("schema":"gmax-patterns-1")J") != std::string::npos,
+    expect(json.find(R"J("schema":"gmax-patterns-2")J") != std::string::npos,
            "the pattern report names its schema");
-    expect(json.find(R"J("masked_domains":["clk_a"])J") != std::string::npos,
+    expect(json.find(R"J("covers":[1])J") != std::string::npos,
+           "the pattern lists the collapsed-fault ids it proves");
+    expect(json.find("\"masked_domains\":[\"clk_a\"]") != std::string::npos,
            "the masked domain is recorded with the procedure hash");
     expect(json.find(R"J("id":1,"fault":{"net":21,"name":"n_b","stuck":0})J") != std::string::npos,
            "the pattern is keyed by the collapsed-fault index it proves");
@@ -248,6 +251,18 @@ int main() {
     pattern::PatternSet empty;
     expect(report::patterns_json(empty).find(R"J("patterns":[])J") != std::string::npos,
            "a run with no pattern writes an empty list, not a missing field");
+
+    pattern::PatternSet unmasked;
+    unmasked.capture_hash = "00000000";
+    pattern::Pattern plain = set.patterns[0];
+    plain.observations[1].masked_cycle = pattern::kNoMaskCycle;
+    unmasked.patterns = {plain};
+    const std::string unmasked_json = report::patterns_json(unmasked);
+    expect(unmasked_json.find(R"J("masked_domains":[])J") != std::string::npos,
+           "an unmasked pattern lists no masked domain");
+    expect(unmasked_json.find(R"J({"name":"q_b","expected":"1","masked":null})J") !=
+               std::string::npos,
+           "an unmasked pattern writes a null mask on every observation");
 
     if (failures != 0) {
         std::cerr << failures << " failure(s)" << std::endl;

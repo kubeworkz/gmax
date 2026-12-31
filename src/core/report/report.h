@@ -141,15 +141,17 @@ struct RunManifest {
     std::uint32_t netlist_hash = 0;
     std::uint32_t fault_list_hash = 0;
     std::uint32_t coverage_hash = 0;
-    // ADR-013 section 6: the pattern report a masked run wrote, as its path, the
-    // CRC32 of its bytes and the pattern count. Empty when the mask removed no
-    // observation, which the manifest writes as no `patterns` object at all; the
-    // field is additive, so the schema version stays where it is.
+    // WP-105 slice 1: the pattern report every run writes, as its path, the CRC32
+    // of its bytes, the pattern count and the total frame count.
     std::string patterns_path;
     std::uint32_t patterns_hash = 0;
     std::size_t pattern_count = 0;
-    // WP-106: the STIL 1.1 export written beside the pattern report, with its
-    // CRC32 and pattern count. Empty when the run recorded no pattern.
+    // WP-105 slice 1: pattern count times the run's frame count, a property of
+    // the procedure rather than of one pattern, so it is computed and recorded
+    // beside the count in the manifest's patterns object.
+    std::size_t pattern_frames = 0;
+    // WP-106: the STIL 1.1 export written beside a masked run's pattern report,
+    // with its CRC32 and pattern count. Empty when the run wrote no STIL.
     std::string stil_path;
     std::uint32_t stil_hash = 0;
     std::size_t stil_count = 0;

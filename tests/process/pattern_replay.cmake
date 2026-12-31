@@ -116,7 +116,7 @@ endif()
 run_atpg("${WORK_DIR}/crossing.dfdb" "${WORK_DIR}/crossing.faults" "${WORK_DIR}/crossing-report")
 check_contains("${RUN_OUT}" "patterns: 0" "the crossing design has no detectable fault")
 file(WRITE "${WORK_DIR}/crossing-pattern.json"
-    "{\"schema\":\"gmax-patterns-1\",\"capture\":{\"hash\":\"00000000\","
+    "{\"schema\":\"gmax-patterns-2\",\"capture\":{\"hash\":\"00000000\","
     "\"masked_domains\":[\"clk_a\"]},\"patterns\":[{\"id\":1,"
     "\"fault\":{\"name\":\"n_d\",\"stuck\":0},\"cycle\":1,\"group\":0,"
     "\"drive\":[{\"name\":\"clk_a\",\"value\":\"x\"},{\"name\":\"clk_b\",\"value\":\"x\"},"

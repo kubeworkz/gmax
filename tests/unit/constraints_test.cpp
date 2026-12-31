@@ -658,7 +658,7 @@ void test_false_path_warning_report() {
     manifest.capture = coverage.capture;
     manifest.false_paths = coverage.false_paths;
     const std::string manifest_text = gmax::report::manifest_json(manifest);
-    expect(manifest_text.find("\"schema\":\"gmax-run-manifest-4\"") != std::string::npos,
+    expect(manifest_text.find("\"schema\":\"gmax-run-manifest-5\"") != std::string::npos,
            "the manifest schema carries the warning list");
     expect(manifest_text.find("\"false_paths\":[{\"rule\":\"DFT019\",\"from\":\"clk_a\","
                               "\"to\":\"clk_b\",\"line\":3}]") != std::string::npos,
@@ -710,7 +710,7 @@ void test_report_capture_object() {
     manifest.tool_version = "0.1.0";
     manifest.capture = coverage.capture;
     const std::string manifest_text = gmax::report::manifest_json(manifest);
-    expect(manifest_text.find("\"schema\":\"gmax-run-manifest-4\"") != std::string::npos,
+    expect(manifest_text.find("\"schema\":\"gmax-run-manifest-5\"") != std::string::npos,
            "the manifest schema carries the capture object");
     gmax::frontend::JsonValue manifest_parse;
     expect(gmax::frontend::parse_json(manifest_text, manifest_parse, parse_error),

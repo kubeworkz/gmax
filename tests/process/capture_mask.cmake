@@ -156,14 +156,14 @@ endif()
 #    that applied it. A masked run writes one pattern per detected fault -- here the
 #    surviving q_b detection -- with the frame's cycle and group, the drive plane,
 #    and every observation carrying its expected value and the cycle that masked it.
-#    An unmasked run writes no pattern report, so the manifest schema stays where it
-#    is and the field is simply absent.
+#    WP-105 slice 1: every run writes a pattern report, so the unmasked run also
+#    has a manifest pattern object with an empty masked-domain list.
 check_contains("${RUN_OUT}" "patterns: 1" "masked pattern count")
 if(NOT EXISTS "${WORK_DIR}/masked-report/patterns.json")
     message(FATAL_ERROR "the masked run wrote no patterns.json")
 endif()
 file(READ "${WORK_DIR}/masked-report/patterns.json" masked_patterns)
-check_contains("${masked_patterns}" [=["schema":"gmax-patterns-1"]=] "pattern schema")
+check_contains("${masked_patterns}" [=["schema":"gmax-patterns-2"]=] "pattern schema")
 check_contains("${masked_patterns}" [=["masked_domains":["clk_a"]=] "pattern masked domain")
 check_contains("${masked_patterns}" [=["cycle":1,"group":0]=] "pattern frame")
 check_contains("${masked_patterns}" [=["name":"q_a0","expected":"x","masked":{"cycle":0}}]=]
@@ -179,7 +179,7 @@ endif()
 
 # The pattern report is an output of the run, so the manifest names it and hashes it.
 check_contains("${masked_manifest}" [=["patterns":{"path":]=] "manifest pattern report")
-check_contains("${masked_manifest}" [=["algorithm":"crc32","count":1}]=] "manifest pattern count")
+check_contains("${masked_manifest}" [=["algorithm":"crc32","count":1,"frames":]=] "manifest pattern count")
 
 # Determinism: the repeat run in section 3 wrote the same bytes.
 file(READ "${WORK_DIR}/masked-repeat/patterns.json" repeat_patterns)
@@ -187,8 +187,12 @@ if(NOT repeat_patterns STREQUAL masked_patterns)
     message(FATAL_ERROR "the masked pattern report is not deterministic")
 endif()
 
-# The unmasked run declares no mask, so it records no pattern and no manifest field.
-if(EXISTS "${WORK_DIR}/plain-report/patterns.json")
-    message(FATAL_ERROR "an unmasked run wrote a patterns.json")
+# WP-105 slice 1: the unmasked run records its patterns too, with no masked domain.
+if(NOT EXISTS "${WORK_DIR}/plain-report/patterns.json")
+    message(FATAL_ERROR "an unmasked run wrote no patterns.json")
 endif()
-check_absent("${plain_manifest}" [=["patterns":]=] "an unmasked manifest has no pattern field")
+file(READ "${WORK_DIR}/plain-report/patterns.json" plain_patterns)
+check_contains("${plain_patterns}" [=["schema":"gmax-patterns-2"]=] "unmasked pattern schema")
+check_contains("${plain_patterns}" [=["masked_domains":[]=] "unmasked pattern has no masked domain")
+check_contains("${plain_manifest}" [=["patterns":{"path":]=] "unmasked manifest names its pattern report")
+check_contains("${plain_manifest}" [=["algorithm":"crc32","count":]=] "unmasked manifest pattern count")

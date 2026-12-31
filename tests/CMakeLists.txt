@@ -210,6 +210,15 @@ add_test(NAME cli.pattern-stil
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-pattern-stil
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/pattern_stil.cmake)
 
+# WP-105 slice 1: a plain unmasked run records a pattern for every detected
+# fault, writes patterns.json, and records the frame count in the manifest.
+add_test(NAME cli.pattern-unmasked
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:capture_refusal_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-pattern-unmasked
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/pattern_unmasked.cmake)
+
 # ADR-013 s4: an incomplete-constraints run refuses before grading and leaves
 # no report directory behind, because creation is deferred to write time.
 add_test(NAME cli.report-dir-incomplete

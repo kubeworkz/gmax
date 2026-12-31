@@ -364,10 +364,10 @@ std::string resolve_case_assignments(const db::DesignDb& database,
     return {};
 }
 
-// ADR-010/ADR-013: what a masked run needs to record one pattern. The lists are
-// the design's signal map in declaration order and stay read-only, so the grading
-// workers share them. A run whose mask removed no observation has no context and
-// records no pattern.
+// ADR-010/ADR-013: what a run records for one pattern. The lists are the
+// design's signal map in declaration order and stay read-only, so the grading
+// workers share them. Every run builds this context, so patterns.json records
+// every detected PODEM vector with or without a mask.
 struct PatternContext {
     std::vector<db::NetId> inputs;
     std::vector<std::string> input_names;
@@ -404,6 +404,7 @@ pattern::Pattern record_pattern(const PatternContext& context, const std::uint32
     out.id = id;
     out.fault = fault;
     out.fault_name = std::move(fault_name);
+    out.covers.push_back(id);
     out.cycle = context.cycle;
     out.group = context.group;
     out.drive.reserve(context.inputs.size());
@@ -778,13 +779,13 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
     const bool mask_applied = graded_observables.size() != capture_observables.size() ||
                               ppi_nets.size() != all_ppi_nets.size();
 
-    // ADR-010/ADR-013: a masked run records one pattern per detected fault, so the
-    // mask is on the pattern IR's cycle and observation instead of being known only
-    // from the run that applied it. A combinational grade compares in the procedure's
-    // last cycle, and the drive pair comes from the design's own signal map.
-    std::optional<PatternContext> pattern_context;
-    if (mask_applied) {
-        PatternContext context;
+    // WP-105 slice 1: every run records one pattern per detected fault, masked or
+    // not, so the record is the run's pattern set rather than a mask side output.
+    // A combinational grade compares in the procedure's last cycle, and the drive
+    // pair comes from the design's own signal map.
+    PatternContext pattern_context;
+    {
+        PatternContext& context = pattern_context;
         std::string primary_input_error;
         context.inputs = primary_inputs(database, primary_input_error);
         if (!primary_input_error.empty()) {
@@ -815,7 +816,6 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         for (const db::NetId net : context.observations) {
             context.observation_names.push_back(net_name(database, net));
         }
-        pattern_context = std::move(context);
     }
 
     atpg::FaultListFile faults;
@@ -840,8 +840,7 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
             try {
                 grades[index] = grade_fault(database.flat(), faults.collapsed[index],
                                             graded_observables, budget, case_assignments, ppi_nets,
-                                            pattern_context ? &*pattern_context : nullptr,
-                                            static_cast<std::uint32_t>(index),
+                                            &pattern_context, static_cast<std::uint32_t>(index),
                                             net_name(database, faults.collapsed[index].net));
             } catch (...) {
                 grade_errors[index] = std::current_exception();
@@ -938,14 +937,12 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
     // One pattern per detected fault, in collapsed-fault order, so the set is the
     // same whatever order the workers finished in.
     pattern::PatternSet pattern_set;
-    if (pattern_context) {
-        pattern_set.capture_hash = pattern_context->capture_hash;
-        pattern_set.masked_domains = pattern_context->masked_domains;
-        pattern_set.patterns.reserve(grade_count);
-        for (FaultGrade& grade : grades) {
-            if (grade.pattern) {
-                pattern_set.patterns.push_back(std::move(*grade.pattern));
-            }
+    pattern_set.capture_hash = pattern_context.capture_hash;
+    pattern_set.masked_domains = pattern_context.masked_domains;
+    pattern_set.patterns.reserve(grade_count);
+    for (FaultGrade& grade : grades) {
+        if (grade.pattern) {
+            pattern_set.patterns.push_back(std::move(*grade.pattern));
         }
     }
 
@@ -994,9 +991,9 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
     out << "aborted: " << aborted << "\n";
     out << "backtracks: " << backtracks << "\n";
     out << "decisions: " << decisions << "\n";
-    if (pattern_context) {
-        out << "patterns: " << pattern_set.patterns.size() << "\n";
-    }
+    const std::size_t pattern_frame_count = frames.size() * pattern_set.patterns.size();
+    out << "patterns: " << pattern_set.patterns.size() << "\n";
+    out << "frames: " << pattern_frame_count << "\n";
     out << "coverage raw: " << summary.raw_detected << '/' << summary.raw << "\n";
     out << "coverage collapsed: " << summary.detected << '/' << summary.collapsed << "\n";
     out << "coverage testable: " << summary.detected << '/' << (summary.detected + summary.aborted)
@@ -1089,19 +1086,19 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         std::string patterns_text;
         std::filesystem::path stil_path;
         std::string stil_text;
-        if (pattern_context) {
-            patterns_path = std::filesystem::path(report_directory) / "patterns.json";
-            patterns_text = report::patterns_json(pattern_set);
-            const db::Status patterns_status =
-                report::write_text(patterns_path.string(), patterns_text);
-            if (!patterns_status.ok()) {
-                err << "gmax: cannot write pattern report '" << patterns_path.string()
-                    << "': " << patterns_status.message() << "\n";
-                return ExitCode::Design;
-            }
-            // WP-106: export the same recorded set through the canonical pattern
-            // IR and the STIL 1.1 writer. The IR consumes the frame sequence the
-            // run graded, so the STIL file carries the scan structures, timing
+        patterns_path = std::filesystem::path(report_directory) / "patterns.json";
+        patterns_text = report::patterns_json(pattern_set);
+        const db::Status patterns_status =
+            report::write_text(patterns_path.string(), patterns_text);
+        if (!patterns_status.ok()) {
+            err << "gmax: cannot write pattern report '" << patterns_path.string()
+                << "': " << patterns_status.message() << "\n";
+            return ExitCode::Design;
+        }
+        if (mask_applied) {
+            // WP-106: export the masked run's recorded set through the canonical
+            // pattern IR and the STIL 1.1 writer. The IR consumes the frame sequence
+            // the run graded, so the STIL file carries the scan structures, timing
             // sets, cycles and per-pattern frames beside the JSON report.
             const pattern::PatternIr ir = pattern::build_pattern_ir(database, capture_procedure,
                                                                     chain_map, frames, pattern_set);
@@ -1129,10 +1126,11 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         manifest.netlist_hash = faults.header.netlist_hash;
         manifest.fault_list_hash = faults.header.fault_list_hash;
         manifest.coverage_hash = db::crc32(coverage_text);
-        if (pattern_context) {
-            manifest.patterns_path = patterns_path.string();
-            manifest.patterns_hash = db::crc32(patterns_text);
-            manifest.pattern_count = pattern_set.patterns.size();
+        manifest.patterns_path = patterns_path.string();
+        manifest.patterns_hash = db::crc32(patterns_text);
+        manifest.pattern_count = pattern_set.patterns.size();
+        manifest.pattern_frames = pattern_frame_count;
+        if (!stil_path.empty()) {
             manifest.stil_path = stil_path.string();
             manifest.stil_hash = db::crc32(stil_text);
             manifest.stil_count = pattern_set.patterns.size();
@@ -1159,8 +1157,8 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
                 << "': " << manifest_status.message() << '\n';
             return ExitCode::Design;
         }
-        if (pattern_context) {
-            out << "pattern report: '" << patterns_path.generic_string() << "'" << "\n";
+        out << "pattern report: '" << patterns_path.generic_string() << "'" << "\n";
+        if (!stil_path.empty()) {
             out << "pattern STIL: '" << stil_path.generic_string() << "'" << "\n";
         }
         out << "coverage report: '" << coverage_path.generic_string() << "'\n";

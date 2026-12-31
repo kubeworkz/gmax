@@ -243,8 +243,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     std::string schema;
-    if (!string_field(root, "schema", schema) || schema != "gmax-patterns-1") {
-        std::cerr << "gmax: the pattern report is not gmax-patterns-1" << std::endl;
+    if (!string_field(root, "schema", schema) || schema != "gmax-patterns-2") {
+        std::cerr << "gmax: the pattern report is not gmax-patterns-2" << std::endl;
         return 1;
     }
     const frontend::JsonValue* patterns = root.find("patterns");

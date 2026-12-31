@@ -55,16 +55,19 @@ struct PatternObservation {
     friend bool operator==(const PatternObservation&, const PatternObservation&) = default;
 };
 
-// One pattern: the vector that proves one detected fault, in the frame the run
-// graded. `cycle` indexes the procedure cycle the frame compares in and `group`
-// the group inside that cycle; the set carries the procedure hash, so a pattern
-// never restates the timing.
+// One pattern: the vector that proves one or more detected faults, in the frame
+// the run graded. `cycle` indexes the procedure cycle the frame compares in and
+// `group` the group inside that cycle; the set carries the procedure hash, so a
+// pattern never restates the timing.
 struct Pattern {
     // The collapsed-fault index the pattern was computed for. Stable across runs
     // and thread counts because that list order is deterministic (ADR-011).
     std::uint32_t id = 0;
     sim::Fault fault;
     std::string fault_name;
+    // WP-105 slice 1: the collapsed-fault ids this pattern proves, ascending.
+    // Before compaction that is one id, and `id` is always the lowest covered id.
+    std::vector<std::uint32_t> covers;
     std::uint32_t cycle = 0;
     std::uint32_t group = 0;
     // Top-level inputs in design order. A clock the cycle pulses is still listed;
