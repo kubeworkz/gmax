@@ -17,8 +17,9 @@ The implementation is **one C++20 command-line tool**, not a collection of unrel
 | SDC reader | `gmax read_sdc` | Parses the restricted SDC subset: clocks, generated clocks, clock groups, false paths, case analysis, input/output delays, driving cells and loads. Unsupported commands warn with command and line. `--design`/`--output` attaches the set to a `.dfdb`. |
 | Fault list | `gmax write_faults` | Builds the collapsed single-stuck-at fault list from a flattened `.dfdb`. |
 | ATPG engine | `gmax run_atpg` | Runs PODEM with a SAT closer over the collapsed fault list, with deterministic thread merging and coverage/manifest reports. |
-| Fault simulation | C++ library (`src/core/sim`) | 64-lane bit-parallel fault simulation with a scalar-reference differential test. No standalone CLI command yet. |
+| Fault simulation | C++ library (`src/core/sim`) | 64-lane bit-parallel fault simulation with a scalar-reference differential test. `sim::MemorySimulator` evaluates scalar gate-level simulation with the attached WP-511 `SramMemory` models for `MEMORY` gates; plain `sim::evaluate()` still returns X for `MEMORY`. No standalone CLI command yet. |
 | SAT smoke check | `gmax sat_smoke` | Runs one SAT and one UNSAT fault through the SAT boundary and writes a diagnostic report. |
+| SRAM macro intake | `gmax read_macro` | Reads WP-511 macro metadata. `--design`/`--output` attaches it to a `.dfdb`, replacing the macro module's `BLACKBOX` gates with `MEMORY` gates and storing the metadata. |
 
 ### Planned next
 
@@ -56,6 +57,8 @@ gmax read_verilog ───► design.dfdb
 The constraint set is a side input, not another netlist: attaching it changes no flattening, so the netlist hash and an existing fault list stay valid.
 
 The current ATPG path starts from an already-flattened gate-level database. Scan insertion, stitching, DRC, pattern generation and STIL/WGL export are the next stages, not part of the current `run_atpg` command.
+
+`gmax read_macro` attaches WP-511 macro metadata to a design database and replaces the macro module's `BLACKBOX` gates with `MEMORY` gates. `sim::MemorySimulator` (`src/core/sim/memory.h/.cpp`) binds the attached `SramMemory` model to each `MEMORY` gate for scalar gate-level evaluation: enable low does not write and still reads; enable and write-enable high write then read back; an unknown control, address or write data returns X without writing. Each port is one scalar net, so bit 0 carries the address, write data and read data. The clock net is not sampled because scalar evaluation has no edge semantics. Writes and injected faults persist across calls. A `MEMORY` gate without a bound model and every `BLACKBOX` gate still return X. Plain `sim::evaluate()` and ATPG keep treating `MEMORY` as an opaque boundary whose output is X.
 
 ## Build and test
 

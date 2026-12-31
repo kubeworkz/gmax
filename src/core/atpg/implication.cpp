@@ -18,7 +18,8 @@ ImplicationEngine::ImplicationEngine(const db::FlatNetlist& netlist) : netlist_(
 
 bool ImplicationEngine::is_source_or_state(const db::GateType type) {
     return type == db::GateType::Pi || type == db::GateType::Dff || type == db::GateType::Dlat ||
-           type == db::GateType::ScanCell || type == db::GateType::Blackbox;
+           type == db::GateType::ScanCell || type == db::GateType::Blackbox ||
+           type == db::GateType::Memory;
 }
 
 int ImplicationEngine::control_class(const db::GateType type, const Logic5 value) {

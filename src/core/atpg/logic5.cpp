@@ -202,6 +202,7 @@ Logic5 eval_gate(const db::GateType type, const std::span<const Logic5> fanins) 
     case db::GateType::Dlat:
     case db::GateType::Pi:
     case db::GateType::Blackbox:
+    case db::GateType::Memory:
     case db::GateType::ScanCell:
         return Logic5::X;
     }

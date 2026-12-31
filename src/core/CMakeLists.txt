@@ -9,6 +9,7 @@ add_library(gmax_core STATIC
   bist/collar.cpp
   bist/controller.cpp
   bist/march.cpp
+  bist/sram.cpp
   db/constraints.cpp
   db/crc32.cpp
   db/db.cpp
@@ -35,7 +36,8 @@ add_library(gmax_core STATIC
   pattern/replay.cpp
   report/report.cpp
   sim/fault.cpp
-  sim/logic.cpp)
+  sim/logic.cpp
+  sim/memory.cpp)
 
 target_include_directories(gmax_core PUBLIC "${CMAKE_SOURCE_DIR}/src")
 

@@ -36,10 +36,12 @@ bool is_edge_state(const GateType type) {
 }
 
 // Combinational gates are the nodes Tarjan and the cone walks traverse.
-// Sequential elements, black boxes and the port markers are boundaries.
+// Sequential elements, black boxes, memory macros and the port markers are
+// boundaries.
 bool is_comb(const GateType type) {
     return type != GateType::Dff && type != GateType::Dlat && type != GateType::ScanCell &&
-           type != GateType::Pi && type != GateType::Po && type != GateType::Blackbox;
+           type != GateType::Pi && type != GateType::Po && type != GateType::Blackbox &&
+           type != GateType::Memory;
 }
 
 bool is_buffer(const GateType type) { return type == GateType::Buf || type == GateType::Not; }

@@ -40,6 +40,9 @@ enum class GateType : std::uint8_t {
     Po,
     Blackbox,
     ScanCell,
+    // WP-511: an SRAM macro boundary that has left BLACKBOX because attached
+    // intake metadata selects a behavioural memory model for it.
+    Memory,
 };
 
 // A DFF samples on one clock edge. The clock net names the pin; this says which
@@ -98,6 +101,8 @@ inline std::string_view gate_type_name(GateType type) {
         return "BLACKBOX";
     case GateType::ScanCell:
         return "SCAN_CELL";
+    case GateType::Memory:
+        return "MEMORY";
     }
     return "UNKNOWN";
 }

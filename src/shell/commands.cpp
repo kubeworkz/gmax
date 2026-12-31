@@ -27,6 +27,7 @@
 #include "core/bist/collar.h"
 #include "core/bist/controller.h"
 #include "core/bist/march.h"
+#include "core/bist/sram.h"
 #include "core/db/constraints.h"
 #include "core/db/crc32.h"
 #include "core/db/db.h"
@@ -1612,26 +1613,59 @@ ExitCode run_bist_handler(const Invocation& invocation, std::ostream& out, std::
 // WP-512: write the collar wrapper RTL for one SRAM macro and its per-macro
 // gate-count report. The shape bounds match run_bist: 1..16 address bits and
 // 1..64 data bits, default 4 x 8. Pipeline stages are 0..4, default 0.
+// `--macro` reads the shape and name through the WP-511 SRAM intake instead of
+// the shape options; the two forms cannot be combined.
 ExitCode write_collar_handler(const Invocation& invocation, std::ostream& out, std::ostream& err) {
     const std::string& rtl_path = invocation.positionals[0];
     const std::string& report_path = invocation.positionals[1];
 
+    const OptionValue* macro_option = find_option(invocation, "macro");
+    const OptionValue* address_option = find_option(invocation, "address-bits");
+    const OptionValue* data_option = find_option(invocation, "data-bits");
+    if (macro_option != nullptr && (address_option != nullptr || data_option != nullptr)) {
+        err << "gmax: --macro cannot be combined with --address-bits or --data-bits\n";
+        return ExitCode::Usage;
+    }
+
     std::uint64_t address_bits = 4;
     std::uint64_t data_bits = 8;
     std::uint64_t pipeline_stages = 0;
+    bist::MemoryShape shape;
+    std::string macro_name;
+    if (macro_option != nullptr) {
+        const bist::MacroIntakeResult intake = bist::read_macro_file(macro_option->value);
+        if (!intake.ok) {
+            for (const std::string& message : intake.errors) {
+                err << "gmax: " << message << '\n';
+            }
+            return ExitCode::Design;
+        }
+        shape = intake.macro.shape;
+        macro_name = intake.macro.name;
+        if (shape.address_bits > 16 || shape.data_bits > 64) {
+            err << "gmax: macro '" << macro_name << "' shape " << shape.address_bits << " x "
+                << shape.data_bits
+                << " is outside the write_collar bounds (address bits 1..16, data bits 1..64)\n";
+            return ExitCode::Usage;
+        }
+    } else {
+        if (address_option != nullptr) {
+            if (!parse_u64(address_option->value, address_bits) || address_bits < 1 ||
+                address_bits > 16) {
+                err << "gmax: invalid --address-bits '" << address_option->value
+                    << "', expected 1..16\n";
+                return ExitCode::Usage;
+            }
+        }
+        if (data_option != nullptr) {
+            if (!parse_u64(data_option->value, data_bits) || data_bits < 1 || data_bits > 64) {
+                err << "gmax: invalid --data-bits '" << data_option->value << "', expected 1..64\n";
+                return ExitCode::Usage;
+            }
+        }
+        shape = {static_cast<std::uint32_t>(address_bits), static_cast<std::uint32_t>(data_bits)};
+    }
     bist::WrapperOptions options;
-    if (const OptionValue* option = find_option(invocation, "address-bits")) {
-        if (!parse_u64(option->value, address_bits) || address_bits < 1 || address_bits > 16) {
-            err << "gmax: invalid --address-bits '" << option->value << "', expected 1..16\n";
-            return ExitCode::Usage;
-        }
-    }
-    if (const OptionValue* option = find_option(invocation, "data-bits")) {
-        if (!parse_u64(option->value, data_bits) || data_bits < 1 || data_bits > 64) {
-            err << "gmax: invalid --data-bits '" << option->value << "', expected 1..64\n";
-            return ExitCode::Usage;
-        }
-    }
     if (const OptionValue* option = find_option(invocation, "pipeline-stages")) {
         if (!parse_u64(option->value, pipeline_stages) ||
             pipeline_stages > bist::kMaxWrapperPipelineStages) {
@@ -1648,8 +1682,6 @@ ExitCode write_collar_handler(const Invocation& invocation, std::ostream& out, s
     }
     options.pipeline_stages = static_cast<std::uint32_t>(pipeline_stages);
 
-    const bist::MemoryShape shape{static_cast<std::uint32_t>(address_bits),
-                                  static_cast<std::uint32_t>(data_bits)};
     const bist::WrapperRtl wrapper = bist::generate_wrapper(shape, options);
     if (!wrapper.ok) {
         for (const std::string& message : wrapper.errors) {
@@ -1673,8 +1705,78 @@ ExitCode write_collar_handler(const Invocation& invocation, std::ostream& out, s
         return ExitCode::Design;
     }
 
+    if (macro_option != nullptr) {
+        out << "macro: " << macro_name << '\n';
+    }
     out << report_text << "wrapper: " << options.module_name << " written to " << rtl_path << '\n'
         << "report: written to " << report_path << '\n';
+    return ExitCode::Success;
+}
+
+// WP-511: read one SRAM macro metadata document. With --design and --output it
+// attaches the metadata to the design database, replacing the macro module's
+// BLACKBOX gates with MEMORY gates. Report-only is the default; attachment never
+// overwrites its input database.
+ExitCode read_macro_handler(const Invocation& invocation, std::ostream& out, std::ostream& err) {
+    const std::string& macro_path = invocation.positionals[0];
+    const bist::MacroIntakeResult intake = bist::read_macro_file(macro_path);
+    if (!intake.ok) {
+        for (const std::string& message : intake.errors) {
+            err << "gmax: " << message << '\n';
+        }
+        return ExitCode::Design;
+    }
+    const bist::SramMacro& macro = intake.macro;
+    out << "macro: " << macro.name << '\n';
+    out << "shape: " << macro.shape.address_bits << " address bits x " << macro.shape.data_bits
+        << " data bits\n";
+    out << "pins: " << macro.pins.clock << ' ' << macro.pins.enable << ' '
+        << macro.pins.write_enable << ' ' << macro.pins.address << ' ' << macro.pins.write_data
+        << ' ' << macro.pins.read_data << '\n';
+
+    const OptionValue* design_option = find_option(invocation, "design");
+    const OptionValue* output_option = find_option(invocation, "output");
+    if ((design_option == nullptr) != (output_option == nullptr)) {
+        err << "gmax: read_macro needs --design and --output together\n";
+        return ExitCode::Usage;
+    }
+    if (design_option == nullptr) {
+        return ExitCode::Success;
+    }
+
+    std::error_code equivalent_error;
+    if (design_option->value == output_option->value ||
+        (std::filesystem::exists(design_option->value, equivalent_error) &&
+         std::filesystem::equivalent(design_option->value, output_option->value,
+                                     equivalent_error))) {
+        err << "gmax: --output must differ from --design; read_macro never overwrites its "
+               "input database\n";
+        return ExitCode::Usage;
+    }
+
+    db::DesignDb database;
+    const db::Status loaded = db::DesignDb::load(design_option->value, database);
+    if (!loaded.ok()) {
+        err << "gmax: cannot load design '" << design_option->value << "': " << loaded.message()
+            << '\n';
+        return ExitCode::Design;
+    }
+    const bist::MemoryAttachResult attached = bist::attach_memory(database, macro);
+    if (!attached.ok) {
+        for (const std::string& message : attached.errors) {
+            err << "gmax: " << message << '\n';
+        }
+        return ExitCode::Design;
+    }
+    const db::Status saved = database.save(output_option->value);
+    if (!saved.ok()) {
+        err << "gmax: cannot write design '" << output_option->value << "': " << saved.message()
+            << '\n';
+        return ExitCode::Design;
+    }
+    out << "instances: " << attached.instances << '\n';
+    out << "memory gates: " << attached.gates << '\n';
+    out << "wrote '" << output_option->value << "'\n";
     return ExitCode::Success;
 }
 
@@ -1764,6 +1866,20 @@ bool register_commands(Cli& cli, std::string& error) {
         return false;
     }
 
+    CommandSpec macro_spec;
+    macro_spec.name = "read_macro";
+    macro_spec.summary = "read SRAM macro metadata and optionally attach it to a design database";
+    macro_spec.positionals = {
+        {"macro", "macro metadata JSON file from the SRAM intake", true},
+    };
+    macro_spec.options = {
+        {"design", "input.dfdb", "attach the metadata to this design database"},
+        {"output", "output.dfdb", "write the updated database here (requires --design)"},
+    };
+    if (!cli.add_command(std::move(macro_spec), read_macro_handler, error)) {
+        return false;
+    }
+
     CommandSpec bist_spec;
     bist_spec.name = "run_bist";
     bist_spec.summary =
@@ -1790,6 +1906,8 @@ bool register_commands(Cli& cli, std::string& error) {
         {"report", "output gate-count report file", true},
     };
     collar_spec.options = {
+        {"macro", "macro.json",
+         "macro metadata file from the SRAM intake; replaces --address-bits and --data-bits"},
         {"address-bits", "N", "memory address bits, 1..16 (default 4)"},
         {"data-bits", "N", "memory data bits, 1..64 (default 8)"},
         {"module-name", "NAME", "wrapper module name (default sram_bist_wrapper)"},
