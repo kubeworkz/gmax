@@ -1713,6 +1713,73 @@ ExitCode write_collar_handler(const Invocation& invocation, std::ostream& out, s
     return ExitCode::Success;
 }
 
+// WP-511: read one SRAM macro metadata document. With --design and --output it
+// attaches the metadata to the design database, replacing the macro module's
+// BLACKBOX gates with MEMORY gates. Report-only is the default; attachment never
+// overwrites its input database.
+ExitCode read_macro_handler(const Invocation& invocation, std::ostream& out, std::ostream& err) {
+    const std::string& macro_path = invocation.positionals[0];
+    const bist::MacroIntakeResult intake = bist::read_macro_file(macro_path);
+    if (!intake.ok) {
+        for (const std::string& message : intake.errors) {
+            err << "gmax: " << message << '\n';
+        }
+        return ExitCode::Design;
+    }
+    const bist::SramMacro& macro = intake.macro;
+    out << "macro: " << macro.name << '\n';
+    out << "shape: " << macro.shape.address_bits << " address bits x " << macro.shape.data_bits
+        << " data bits\n";
+    out << "pins: " << macro.pins.clock << ' ' << macro.pins.enable << ' '
+        << macro.pins.write_enable << ' ' << macro.pins.address << ' ' << macro.pins.write_data
+        << ' ' << macro.pins.read_data << '\n';
+
+    const OptionValue* design_option = find_option(invocation, "design");
+    const OptionValue* output_option = find_option(invocation, "output");
+    if ((design_option == nullptr) != (output_option == nullptr)) {
+        err << "gmax: read_macro needs --design and --output together\n";
+        return ExitCode::Usage;
+    }
+    if (design_option == nullptr) {
+        return ExitCode::Success;
+    }
+
+    std::error_code equivalent_error;
+    if (design_option->value == output_option->value ||
+        (std::filesystem::exists(design_option->value, equivalent_error) &&
+         std::filesystem::equivalent(design_option->value, output_option->value,
+                                     equivalent_error))) {
+        err << "gmax: --output must differ from --design; read_macro never overwrites its "
+               "input database\n";
+        return ExitCode::Usage;
+    }
+
+    db::DesignDb database;
+    const db::Status loaded = db::DesignDb::load(design_option->value, database);
+    if (!loaded.ok()) {
+        err << "gmax: cannot load design '" << design_option->value << "': " << loaded.message()
+            << '\n';
+        return ExitCode::Design;
+    }
+    const bist::MemoryAttachResult attached = bist::attach_memory(database, macro);
+    if (!attached.ok) {
+        for (const std::string& message : attached.errors) {
+            err << "gmax: " << message << '\n';
+        }
+        return ExitCode::Design;
+    }
+    const db::Status saved = database.save(output_option->value);
+    if (!saved.ok()) {
+        err << "gmax: cannot write design '" << output_option->value << "': " << saved.message()
+            << '\n';
+        return ExitCode::Design;
+    }
+    out << "instances: " << attached.instances << '\n';
+    out << "memory gates: " << attached.gates << '\n';
+    out << "wrote '" << output_option->value << "'\n";
+    return ExitCode::Success;
+}
+
 }  // namespace
 
 bool register_commands(Cli& cli, std::string& error) {
@@ -1796,6 +1863,20 @@ bool register_commands(Cli& cli, std::string& error) {
         {"scan-map", "map.json", "scan chain map; derived from the scan cells when absent"},
     };
     if (!cli.add_command(std::move(drc_spec), run_drc_handler, error)) {
+        return false;
+    }
+
+    CommandSpec macro_spec;
+    macro_spec.name = "read_macro";
+    macro_spec.summary = "read SRAM macro metadata and optionally attach it to a design database";
+    macro_spec.positionals = {
+        {"macro", "macro metadata JSON file from the SRAM intake", true},
+    };
+    macro_spec.options = {
+        {"design", "input.dfdb", "attach the metadata to this design database"},
+        {"output", "output.dfdb", "write the updated database here (requires --design)"},
+    };
+    if (!cli.add_command(std::move(macro_spec), read_macro_handler, error)) {
         return false;
     }
 

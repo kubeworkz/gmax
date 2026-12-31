@@ -431,7 +431,8 @@ class CdclSolver final : public ISatSolver {
 
 bool is_source_or_state(const db::GateType type) {
     return type == db::GateType::Dff || type == db::GateType::Dlat ||
-           type == db::GateType::ScanCell || type == db::GateType::Blackbox;
+           type == db::GateType::ScanCell || type == db::GateType::Blackbox ||
+           type == db::GateType::Memory;
 }
 
 class FaultMiter {
@@ -633,6 +634,7 @@ class FaultMiter {
         case db::GateType::Dlat:
         case db::GateType::ScanCell:
         case db::GateType::Blackbox:
+        case db::GateType::Memory:
             return false;
         }
         return false;

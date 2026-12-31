@@ -19,6 +19,7 @@ The implementation is **one C++20 command-line tool**, not a collection of unrel
 | ATPG engine | `gmax run_atpg` | Runs PODEM with a SAT closer over the collapsed fault list, with deterministic thread merging and coverage/manifest reports. |
 | Fault simulation | C++ library (`src/core/sim`) | 64-lane bit-parallel fault simulation with a scalar-reference differential test. No standalone CLI command yet. |
 | SAT smoke check | `gmax sat_smoke` | Runs one SAT and one UNSAT fault through the SAT boundary and writes a diagnostic report. |
+| SRAM macro intake | `gmax read_macro` | Reads WP-511 macro metadata. `--design`/`--output` attaches it to a `.dfdb`, replacing the macro module's `BLACKBOX` gates with `MEMORY` gates and storing the metadata. |
 
 ### Planned next
 

@@ -22,7 +22,8 @@ Logic5 opposite_binary(const Logic5 value) {
 
 bool is_source_or_state(const db::GateType type) {
     return type == db::GateType::Pi || type == db::GateType::Dff || type == db::GateType::Dlat ||
-           type == db::GateType::ScanCell || type == db::GateType::Blackbox;
+           type == db::GateType::ScanCell || type == db::GateType::Blackbox ||
+           type == db::GateType::Memory;
 }
 
 constexpr Logic5 kUnknown = Logic5::X;
@@ -467,6 +468,7 @@ class PodemSearch {
         case db::GateType::Dlat:
         case db::GateType::Pi:
         case db::GateType::Blackbox:
+        case db::GateType::Memory:
         case db::GateType::ScanCell:
             return PropagationStatus::Blocked;
         }
@@ -698,6 +700,7 @@ class PodemSearch {
         case db::GateType::Dlat:
         case db::GateType::Pi:
         case db::GateType::Blackbox:
+        case db::GateType::Memory:
         case db::GateType::ScanCell:
             return Backtrace{BacktraceStatus::Conflict, db::kInvalidId, Logic5::X};
         }

@@ -4,15 +4,21 @@
 // Framework-free like the other unit tests.
 
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/bist/march.h"
 #include "core/bist/sram.h"
+#include "core/db/db.h"
 
 namespace bist = gmax::bist;
+namespace db = gmax::db;
 
 namespace {
 
@@ -39,6 +45,53 @@ bool has_error(const bist::MacroIntakeResult& result, const std::string_view nee
 }
 
 bist::MemoryShape small_shape() { return bist::MemoryShape{2, 4}; }  // 4 words, 4 bits
+
+// A design with two functionless macro modules. `sram_a` will be attached to the
+// WP-511 metadata; `sram_b` stays an ordinary BLACKBOX macro.
+db::Design macro_design() {
+    db::Design design;
+    design.top = "top";
+
+    const auto make_blackbox_module = [](const std::string& name) {
+        db::Module module;
+        module.name = name;
+        module.inputs = {"clk", "en", "we", "addr", "wdata"};
+        module.outputs = {"rdata"};
+        db::Gate gate;
+        gate.type = db::GateType::Blackbox;
+        gate.name = "g_bb";
+        gate.fanins = {"clk", "en", "we", "addr", "wdata"};
+        gate.out = "rdata";
+        module.gates = {gate};
+        return module;
+    };
+
+    db::Module top;
+    top.name = "top";
+    top.inputs = {"clk", "en", "we", "addr", "wdata"};
+    top.outputs = {"rdata", "other_rdata"};
+
+    db::Instance memory;
+    memory.path = "u_mem";
+    memory.module = "sram_a";
+    memory.connections = {{"clk", "clk"},   {"en", "en"},       {"we", "we"},
+                          {"addr", "addr"}, {"wdata", "wdata"}, {"rdata", "rdata"}};
+    db::Instance other;
+    other.path = "u_other";
+    other.module = "sram_b";
+    other.connections = {{"clk", "clk"},   {"en", "en"},       {"we", "we"},
+                         {"addr", "addr"}, {"wdata", "wdata"}, {"rdata", "other_rdata"}};
+
+    design.modules = {top, make_blackbox_module("sram_a"), make_blackbox_module("sram_b")};
+    design.instances = {memory, other};
+    return design;
+}
+
+std::vector<std::uint8_t> file_bytes(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(in)),
+                                     std::istreambuf_iterator<char>());
+}
 
 void test_intake() {
     const std::string full = "{\n"
@@ -297,6 +350,160 @@ void test_march_detection() {
            "stuck-high word-line name");
 }
 
+void test_database_attachment() {
+    const std::string macro_json = "{\"name\":\"sram_a\",\"address_bits\":2,\"data_bits\":4}";
+    const bist::MacroIntakeResult parsed = bist::parse_macro(macro_json);
+    expect(parsed.ok, "attachment fixture macro parses");
+    if (!parsed.ok) {
+        return;
+    }
+
+    db::DesignDb database;
+    database.design() = macro_design();
+    expect(database.flatten().ok(), "macro design flattens");
+    expect(!database.has_memories(), "a fresh design has no memory metadata");
+    expect(database.flat().type ==
+               std::vector<db::GateType>{db::GateType::Blackbox, db::GateType::Blackbox},
+           "both macro instances start as BLACKBOX");
+
+    // Refused attaches leave the database and its flat gates unchanged.
+    bist::SramMacro missing_module = parsed.macro;
+    missing_module.name = "sram_missing";
+    bist::MemoryAttachResult refused = bist::attach_memory(database, missing_module);
+    expect(!refused.ok && !refused.errors.empty(), "attach refuses a missing module");
+    expect(!refused.errors.empty() && contains(refused.errors.front(), "no module named"),
+           "missing module error names the module");
+
+    bist::SramMacro missing_pin = parsed.macro;
+    missing_pin.pins.read_data = "q";
+    refused = bist::attach_memory(database, missing_pin);
+    expect(!refused.ok && !refused.errors.empty() &&
+               contains(refused.errors.front(), "has no output pin 'q'"),
+           "attach refuses a missing read-data output pin");
+
+    bist::SramMacro duplicate_pin = parsed.macro;
+    duplicate_pin.pins.enable = duplicate_pin.pins.clock;
+    refused = bist::attach_memory(database, duplicate_pin);
+    expect(!refused.ok && !refused.errors.empty() &&
+               contains(refused.errors.front(), "uses pin name 'clk' twice"),
+           "attach refuses a duplicate pin name");
+
+    db::DesignDb no_instance;
+    no_instance.design() = macro_design();
+    no_instance.design().instances.clear();
+    expect(no_instance.flatten().ok(), "instance-less macro design flattens");
+    refused = bist::attach_memory(no_instance, parsed.macro);
+    expect(!refused.ok && !refused.errors.empty() &&
+               contains(refused.errors.front(), "no instance of macro 'sram_a'"),
+           "attach refuses a module with no instance");
+    expect(!database.has_memories() && database.flat().type[0] == db::GateType::Blackbox,
+           "refused attaches leave the design unchanged");
+
+    // Attach one macro: only its module and instances leave BLACKBOX.
+    const bist::MemoryAttachResult attached = bist::attach_memory(database, parsed.macro);
+    expect(attached.ok && attached.errors.empty(), "attach succeeds");
+    expect(attached.instances == 1, "attach counts the matching instance");
+    expect(attached.gates == 1, "attach counts the converted flat memory gate");
+    expect(database.has_memories() && database.memories().size() == 1,
+           "attach stores one per-macro metadata record");
+    if (!database.memories().empty()) {
+        expect(database.memories().front() == bist::to_db_memory(parsed.macro),
+               "stored metadata matches the intake macro");
+        expect(bist::from_db_memory(database.memories().front()) == parsed.macro,
+               "stored metadata converts back to the intake macro");
+    }
+    const db::Module* macro_module = db::find_module(database.design(), "sram_a");
+    const db::Module* other_module = db::find_module(database.design(), "sram_b");
+    expect(macro_module != nullptr && !macro_module->gates.empty() &&
+               macro_module->gates.front().type == db::GateType::Memory,
+           "attached module gate becomes MEMORY");
+    expect(other_module != nullptr && !other_module->gates.empty() &&
+               other_module->gates.front().type == db::GateType::Blackbox,
+           "another macro stays BLACKBOX");
+    std::size_t memory_gates = 0;
+    std::size_t blackbox_gates = 0;
+    for (const db::GateType type : database.flat().type) {
+        memory_gates += type == db::GateType::Memory ? 1u : 0u;
+        blackbox_gates += type == db::GateType::Blackbox ? 1u : 0u;
+    }
+    expect(memory_gates == 1 && blackbox_gates == 1,
+           "flat graph has one MEMORY gate and one untouched BLACKBOX gate");
+    const db::FlatNetlist before_reflatten = database.flat();
+    expect(database.flatten().ok(), "attached design flattens again");
+    expect(database.flat() == before_reflatten, "reflattening keeps gate and net ids");
+
+    const bist::MemoryAttachResult again = bist::attach_memory(database, parsed.macro);
+    expect(!again.ok && !again.errors.empty() &&
+               contains(again.errors.front(), "is already attached"),
+           "attach refuses a second copy of the same macro");
+
+    // The stored metadata selects the behavioural model for this macro only.
+    std::optional<bist::SramMemory> model = bist::memory_model(database, "sram_a");
+    expect(model.has_value(), "attached macro has a behavioural model");
+    if (model.has_value()) {
+        expect(model->faults().empty(), "the attached model starts clean");
+        model->write(1, {1, 0, 1, 1});
+        std::vector<std::uint8_t> bits;
+        model->read(1, bits);
+        expect(bits == std::vector<std::uint8_t>{1, 0, 1, 1},
+               "the attached model reads back its write");
+        const bist::MarchResult clean = bist::run_march(bist::mats_plus(), small_shape(), *model);
+        expect(clean.ok && clean.passed, "the attached model passes MATS+ when clean");
+        model->add_fault(bist::stuck_at_fault(1, 1, 1));
+        const bist::MarchResult faulty = bist::run_march(bist::mats_plus(), small_shape(), *model);
+        expect(faulty.ok && !faulty.passed && faulty.mismatches > 0,
+               "MATS+ detects an injected fault in the attached model");
+    }
+    expect(!bist::memory_model(database, "sram_b").has_value(),
+           "an unattached BLACKBOX macro has no behavioural model");
+
+    // Persistence: the attached metadata and MEMORY gates survive .dfdb 1.7.
+    const std::filesystem::path directory = std::filesystem::temp_directory_path();
+    const std::string path = (directory / "gmax-wp511-memory.dfdb").string();
+    const std::string copy = (directory / "gmax-wp511-memory-copy.dfdb").string();
+    expect(database.save(path).ok(), "attached database saves");
+    const std::vector<std::uint8_t> bytes = file_bytes(path);
+    expect(bytes.size() > 8 && bytes[6] == 7 && bytes[7] == 0,
+           "a database with memory metadata is written as 1.7");
+    db::DesignDb loaded;
+    const db::Status loaded_status = db::DesignDb::load(path, loaded);
+    expect(loaded_status.ok(), "attached database loads");
+    if (!loaded_status.ok()) {
+        std::cerr << "  " << loaded_status.message() << std::endl;
+    }
+    expect(loaded.memories() == database.memories(), "memory metadata survives the round trip");
+    expect(loaded.flat() == database.flat(), "MEMORY gates survive the round trip");
+    expect(loaded.design() == database.design(), "hierarchy survives the round trip");
+    expect(loaded.strings() == database.strings(), "strings survive the round trip");
+    expect(loaded.save(copy).ok(), "loaded attached database saves again");
+    expect(file_bytes(path) == file_bytes(copy), "attached database round-trips byte-identically");
+    const std::optional<bist::SramMemory> loaded_model = bist::memory_model(loaded, "sram_a");
+    expect(loaded_model.has_value(), "loaded database selects the behavioural model");
+    std::filesystem::remove(path);
+    std::filesystem::remove(copy);
+
+    // A database without memory metadata keeps the older 1.3 layout.
+    db::DesignDb plain;
+    plain.design().top = "top";
+    db::Module top;
+    top.name = "top";
+    top.inputs = {"a"};
+    top.outputs = {"y"};
+    db::Gate buffer;
+    buffer.type = db::GateType::Buf;
+    buffer.name = "g_buf";
+    buffer.fanins = {"a"};
+    buffer.out = "y";
+    top.gates = {buffer};
+    plain.design().modules = {top};
+    expect(plain.flatten().ok(), "plain design flattens");
+    expect(plain.save(path).ok(), "plain design saves");
+    const std::vector<std::uint8_t> plain_bytes = file_bytes(path);
+    expect(plain_bytes.size() > 8 && plain_bytes[6] == 3 && plain_bytes[7] == 0,
+           "a database without memory metadata still writes 1.3");
+    std::filesystem::remove(path);
+}
+
 }  // namespace
 
 int main() {
@@ -307,6 +514,7 @@ int main() {
     test_coupling();
     test_word_line();
     test_march_detection();
+    test_database_attachment();
     if (failures != 0) {
         std::cerr << failures << " failure(s)" << std::endl;
         return 1;

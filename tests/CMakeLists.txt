@@ -349,6 +349,15 @@ add_test(NAME collar.cli
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/collar-cli
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/collar_cli.cmake)
 
+# WP-511: read_macro reports one macro metadata document and attaches it to a
+# design database, replacing the macro module's BLACKBOX gates with MEMORY.
+add_test(NAME macro.cli
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:macro_cli_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/macro-cli
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/read_macro.cmake)
+
 # WP-513: the generated MATS+ and March C- BIST controllers are compiled with
 # Icarus Verilog and simulated over a small memory. The clean run must match
 # the March engine's CRC-32 signature and a stuck-at cell must raise fail. The

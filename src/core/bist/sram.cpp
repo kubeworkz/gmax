@@ -15,6 +15,15 @@
 namespace gmax::bist {
 namespace {
 
+bool contains_name(const std::vector<std::string>& names, const std::string_view name) {
+    for (const std::string& entry : names) {
+        if (entry == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool valid_identifier(const std::string_view name) {
     if (name.empty()) {
         return false;
@@ -338,6 +347,154 @@ void SramMemory::write(const std::uint32_t address, const std::vector<std::uint8
         memory_.read(fault.address, other_old);
         memory_.write(fault.address, next_cells(fault.address, other_old, bits));
     }
+}
+
+db::MemoryMacro to_db_memory(const SramMacro& macro) {
+    db::MemoryMacro memory;
+    memory.name = macro.name;
+    memory.address_bits = macro.shape.address_bits;
+    memory.data_bits = macro.shape.data_bits;
+    memory.pins.clock = macro.pins.clock;
+    memory.pins.enable = macro.pins.enable;
+    memory.pins.write_enable = macro.pins.write_enable;
+    memory.pins.address = macro.pins.address;
+    memory.pins.write_data = macro.pins.write_data;
+    memory.pins.read_data = macro.pins.read_data;
+    return memory;
+}
+
+SramMacro from_db_memory(const db::MemoryMacro& memory) {
+    SramMacro macro;
+    macro.name = memory.name;
+    macro.shape = {memory.address_bits, memory.data_bits};
+    macro.pins.clock = memory.pins.clock;
+    macro.pins.enable = memory.pins.enable;
+    macro.pins.write_enable = memory.pins.write_enable;
+    macro.pins.address = memory.pins.address;
+    macro.pins.write_data = memory.pins.write_data;
+    macro.pins.read_data = memory.pins.read_data;
+    return macro;
+}
+
+MemoryAttachResult attach_memory(db::DesignDb& database, const SramMacro& macro) {
+    MemoryAttachResult result;
+    const MemoryShape shape = macro.shape;
+    if (!valid_identifier(macro.name) || !shape.valid()) {
+        result.errors.push_back("macro metadata has an invalid name or shape");
+        return result;
+    }
+    const std::string* pin_names[] = {&macro.pins.clock,        &macro.pins.enable,
+                                      &macro.pins.write_enable, &macro.pins.address,
+                                      &macro.pins.write_data,   &macro.pins.read_data};
+    for (const std::string* pin : pin_names) {
+        if (!valid_identifier(*pin)) {
+            result.errors.push_back("macro '" + macro.name +
+                                    "' has a pin name that is not an identifier");
+            return result;
+        }
+    }
+    for (std::size_t i = 0; i < std::size(pin_names); ++i) {
+        for (std::size_t j = i + 1; j < std::size(pin_names); ++j) {
+            if (*pin_names[i] == *pin_names[j]) {
+                result.errors.push_back("macro '" + macro.name + "' uses pin name '" +
+                                        *pin_names[i] + "' twice");
+                return result;
+            }
+        }
+    }
+    if (database.find_memory(macro.name) != nullptr) {
+        result.errors.push_back("memory macro '" + macro.name + "' is already attached");
+        return result;
+    }
+    const db::Module* module = db::find_module(database.design(), macro.name);
+    if (module == nullptr) {
+        result.errors.push_back("no module named '" + macro.name + "' in the design");
+        return result;
+    }
+    const struct {
+        const std::string* pin;
+        bool input;
+        const char* role;
+    } expected_pins[] = {
+        {&macro.pins.clock, true, "clock"},
+        {&macro.pins.enable, true, "enable"},
+        {&macro.pins.write_enable, true, "write-enable"},
+        {&macro.pins.address, true, "address"},
+        {&macro.pins.write_data, true, "write-data"},
+        {&macro.pins.read_data, false, "read-data"},
+    };
+    for (const auto& expected : expected_pins) {
+        const std::vector<std::string>& ports = expected.input ? module->inputs : module->outputs;
+        if (!contains_name(ports, *expected.pin)) {
+            result.errors.push_back("module '" + macro.name + "' has no " +
+                                    std::string(expected.input ? "input" : "output") + " pin '" +
+                                    *expected.pin + "' for the " + expected.role + " role");
+            return result;
+        }
+    }
+    std::size_t module_gates = 0;
+    bool read_data_blackbox = false;
+    for (const db::Gate& gate : module->gates) {
+        if (gate.type != db::GateType::Blackbox) {
+            continue;
+        }
+        ++module_gates;
+        if (gate.out == macro.pins.read_data) {
+            read_data_blackbox = true;
+        }
+    }
+    if (module_gates == 0) {
+        result.errors.push_back("module '" + macro.name + "' has no BLACKBOX gates");
+        return result;
+    }
+    if (!read_data_blackbox) {
+        result.errors.push_back("module '" + macro.name + "' output '" + macro.pins.read_data +
+                                "' is not driven by a BLACKBOX gate");
+        return result;
+    }
+    std::size_t instances = 0;
+    for (const db::Instance& instance : database.design().instances) {
+        if (instance.module == macro.name) {
+            ++instances;
+        }
+    }
+    if (instances == 0) {
+        result.errors.push_back("no instance of macro '" + macro.name + "' in the design");
+        return result;
+    }
+
+    db::DesignDb trial = database;
+    for (db::Module& candidate : trial.design().modules) {
+        if (candidate.name != macro.name) {
+            continue;
+        }
+        for (db::Gate& gate : candidate.gates) {
+            if (gate.type == db::GateType::Blackbox) {
+                gate.type = db::GateType::Memory;
+            }
+        }
+    }
+    trial.memories().push_back(to_db_memory(macro));
+    const db::Status flattened = trial.flatten();
+    if (!flattened.ok()) {
+        result.errors.push_back("cannot reflatten the design after attaching macro '" + macro.name +
+                                "': " + flattened.message());
+        return result;
+    }
+    database = std::move(trial);
+    result.ok = true;
+    result.instances = instances;
+    result.gates = module_gates * instances;
+    return result;
+}
+
+std::optional<SramMemory> memory_model(const db::DesignDb& database,
+                                       const std::string_view macro_name) {
+    const db::MemoryMacro* memory = database.find_memory(macro_name);
+    if (memory == nullptr || !db::valid_memory_macro(*memory)) {
+        return std::nullopt;
+    }
+    return SramMemory(from_db_memory(*memory));
 }
 
 void SramMemory::read(const std::uint32_t address, std::vector<std::uint8_t>& bits) {

@@ -215,6 +215,7 @@ Logic4 eval_gate(const db::GateType type, const std::span<const Logic4> fanins) 
     case db::GateType::Dlat:
     case db::GateType::Pi:
     case db::GateType::Blackbox:
+    case db::GateType::Memory:
     case db::GateType::ScanCell:
         return Logic4::X;
     }
@@ -250,6 +251,7 @@ LogicWord eval_gate(const db::GateType type, const std::span<const LogicWord> fa
     case db::GateType::Dlat:
     case db::GateType::Pi:
     case db::GateType::Blackbox:
+    case db::GateType::Memory:
     case db::GateType::ScanCell:
         return LogicWord{};
     }

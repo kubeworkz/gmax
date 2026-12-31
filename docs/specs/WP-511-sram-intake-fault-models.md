@@ -15,13 +15,16 @@ models for one macro:
 - `SramMemory`: behavioural memory model implementing the WP-513 `MemoryBackend`
   interface with injectable faults;
 - fault kinds and helpers for stuck-at, transition, coupling and word-line
-  faults.
+  faults;
+- design-database attachment (`attach_memory`) that replaces a macro module's
+  `BLACKBOX` gates with `MEMORY` gates and stores per-macro metadata;
+- `memory_model` that rebuilds the behavioural `SramMemory` for an attached macro
+  from its stored database metadata;
+- `read_macro`, which reports one macro document or attaches it to a `.dfdb`.
 
-The macro is modelled behaviourally instead of as a `BLACKBOX`; netlist
-rewriting and the design-database change to replace memory black boxes are not
-part of this slice. TBD-14 supplies the production SRAM models, and WP-512 uses
-the geometry and pin metadata. `write_collar --macro <file>` reads this document
-for the wrapper shape and reports the macro name.
+TBD-14 supplies the production SRAM models; this slice uses the intake document
+as the model metadata. `write_collar --macro <file>` reads the same document for
+the wrapper shape and reports the macro name.
 
 ## 2. Macro intake
 
@@ -75,7 +78,37 @@ return the stored values with stuck-at values forced and stuck-open words zeroed
 `fault_kind_name`, `coupling_effect_name` and `word_line_mode_name` return the
 report names used by tests and reports.
 
-## 4. Verification
+## 4. Design database attachment
+
+WP-511 makes SRAM macro instances leave `BLACKBOX` in the design database:
+
+- An attached macro is identified by its intake `name`, which must match a
+  design module. The module must have the six intake pins with the right
+  directions (`clock`, `enable`, `write_enable`, `address` and `write_data` as
+  inputs; `read_data` as an output), at least one `BLACKBOX` gate driving
+  `read_data`, and at least one instance in the design.
+- `attach_memory` changes the module's `BLACKBOX` gates to `GateType::Memory`
+  and reflattens the database. Other modules and instances stay `BLACKBOX`. A
+  refused attach leaves the database unchanged. The returned counts give the
+  matching instances and the converted flat memory gates.
+- The macro metadata is stored in `DesignDb::memories()` and persisted in a
+  `.dfdb` optional `memories` section. A database with attached metadata is
+  written as `.dfdb` 1.7; a database without it keeps the existing 1.3 (no
+  constraints) or 1.6 (constraints) layout and bytes.
+- `bist::memory_model(database, name)` returns the behavioural `SramMemory`
+  built from the stored metadata, or `nullopt` when the macro is not attached.
+- In simulation and ATPG, `MEMORY` is an opaque boundary like `BLACKBOX`: its
+  output is X and it is not a combinational gate. Scan DRC boundary handling
+  includes it, while the black-box-specific rules DFT007 and DFT018 stay keyed
+  to `BLACKBOX` because the macro now has a behavioural model.
+
+`gmax read_macro <macro.json> [--design <in.dfdb> --output <out.dfdb>]` prints
+the macro name, shape and pins. With both options it attaches the metadata and
+writes a new database, never overwriting the input. Missing or malformed macro
+files, a load/save failure or a refused attach exit 2; an unpaired or same-path
+`--design`/`--output` exits 1.
+
+## 5. Verification
 
 `sram` unit test (`tests/unit/sram_test.cpp`):
 
@@ -90,4 +123,21 @@ report names used by tests and reports.
 - word-line stuck-open and stuck-high behaviour;
 - clean `SramMemory` passes MATS+ and March C-; MATS+ detects stuck-at,
   transition, word-line stuck-open and word-line stuck-high; March C- detects
-  inversion coupling.
+  inversion coupling;
+- database attachment: refused missing module, missing pin, duplicate pin and
+  missing instance leave the database unchanged; attach converts only the
+  matching module and instances to `MEMORY` and leaves another macro `BLACKBOX`;
+  duplicate attach is refused; reflatten keeps gate and net ids;
+- attached model: `memory_model` returns a clean model for the attached macro and
+  `nullopt` for another; writes/reads work; clean MATS+ passes and an injected
+  stuck-at fault is detected;
+- persistence: metadata and `MEMORY` gates round-trip through `.dfdb` 1.7
+  byte-identically, the loaded database still supplies the model, and a database
+  without memory metadata still writes 1.3.
+
+`macro.cli` process test (`tests/process/read_macro.cmake`): builds a design with
+one `sram_a` instance and one untouched black-box module, checks report-only
+output, attaches with `--design`/`--output`, verifies the input database hash is
+unchanged, refuses a duplicate attach, unpaired options, same input/output path,
+missing/malformed macro files, a missing design and a macro module that is not in
+the design.

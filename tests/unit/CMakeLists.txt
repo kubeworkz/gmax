@@ -92,6 +92,14 @@ gmax_set_sanitizers(fault_cli_test)
 
 add_test(NAME fault_cli COMMAND fault_cli_test)
 
+add_executable(macro_cli_fixture
+  macro_cli_fixture.cpp)
+
+target_link_libraries(macro_cli_fixture PRIVATE gmax_core)
+
+gmax_set_warnings(macro_cli_fixture)
+gmax_set_sanitizers(macro_cli_fixture)
+
 add_executable(fault_cli_fixture
   fault_cli_fixture.cpp)
 

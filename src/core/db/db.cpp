@@ -24,6 +24,15 @@ const Module* find_module(const Design& design, const std::string_view name) {
     return nullptr;
 }
 
+const MemoryMacro* DesignDb::find_memory(const std::string_view name) const {
+    for (const MemoryMacro& memory : memories_) {
+        if (memory.name == name) {
+            return &memory;
+        }
+    }
+    return nullptr;
+}
+
 namespace {
 
 std::string parent_of(const std::string& path) {
@@ -43,6 +52,8 @@ Status DesignDb::flatten() {
               [](const Module& a, const Module& b) { return a.name < b.name; });
     std::sort(design_.instances.begin(), design_.instances.end(),
               [](const Instance& a, const Instance& b) { return a.path < b.path; });
+    std::sort(memories_.begin(), memories_.end(),
+              [](const MemoryMacro& a, const MemoryMacro& b) { return a.name < b.name; });
     for (Module& module : design_.modules) {
         std::sort(module.gates.begin(), module.gates.end(),
                   [](const Gate& a, const Gate& b) { return a.name < b.name; });
@@ -290,7 +301,8 @@ Status DesignDb::flatten() {
 
 Status DesignDb::save(const std::string& path) const {
     const std::vector<std::uint8_t> bytes =
-        dfdb::serialize(design_, flat_, strings_, constraints_.present ? &constraints_ : nullptr);
+        dfdb::serialize(design_, flat_, strings_, constraints_.present ? &constraints_ : nullptr,
+                        memories_.empty() ? nullptr : &memories_);
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out) {
         return Status::failure(Error::IoError, "cannot open '" + path + "' for writing");
@@ -322,7 +334,8 @@ Status DesignDb::load(const std::string& path, DesignDb& out) {
     if (!in) {
         return Status::failure(Error::IoError, "cannot read '" + path + "'");
     }
-    return dfdb::parse(bytes, out.design_, out.flat_, out.strings_, &out.constraints_);
+    return dfdb::parse(bytes, out.design_, out.flat_, out.strings_, &out.constraints_,
+                       &out.memories_);
 }
 
 }  // namespace gmax::db

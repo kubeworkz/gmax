@@ -41,15 +41,15 @@ struct LogicWord {
 
 // Evaluates one primitive from its fanins in FlatNetlist order. MUX2 uses
 // {then, else, select}; an unknown select yields X even when both data inputs
-// agree. A malformed fanin count returns X. DFF, DLAT, SCAN_CELL, PI and
-// BLACKBOX are not combinational, so they also return X here.
+// agree. A malformed fanin count returns X. DFF, DLAT, SCAN_CELL, PI, BLACKBOX
+// and MEMORY are not combinational, so they also return X here.
 Logic4 eval_gate(db::GateType type, std::span<const Logic4> fanins);
 LogicWord eval_gate(db::GateType type, std::span<const LogicWord> fanins);
 
 // Evaluates every combinational gate in level order. `values` is indexed by
 // NetId and must have net_count() entries. The caller seeds primary inputs and
 // the outputs of state-holding gates; evaluate() leaves those nets untouched,
-// forces BLACKBOX outputs to X, and writes every other gate output.
+// forces BLACKBOX and MEMORY outputs to X, and writes every other gate output.
 //
 // BadPayload reports an inconsistent netlist or value array. CycleDetected
 // reports a combinational fanin whose level is not before its consumer.

@@ -1,11 +1,15 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "core/bist/march.h"
+#include "core/db/db.h"
+#include "core/db/memory.h"
 
 namespace gmax::bist {
 
@@ -142,5 +146,32 @@ class SramMemory : public MemoryBackend {
     ArrayMemory memory_;
     std::vector<MemoryFault> faults_;
 };
+
+// WP-511 design-database attachment. Converts intake metadata to and from the
+// persisted database form. `attach_memory` checks that the macro module and its
+// pins exist, insists on at least one instance and one BLACKBOX output gate for
+// the read-data pin, replaces the macro module's BLACKBOX gates with MEMORY,
+// stores the metadata and reflattens the database. A refused attach leaves the
+// database unchanged.
+db::MemoryMacro to_db_memory(const SramMacro& macro);
+SramMacro from_db_memory(const db::MemoryMacro& memory);
+
+struct MemoryAttachResult {
+    bool ok = false;
+    // Instances of the macro module found in the design.
+    std::size_t instances = 0;
+    // BLACKBOX gates converted to MEMORY in the flat netlist (per module gate
+    // times the instance count).
+    std::size_t gates = 0;
+    std::vector<std::string> errors;
+};
+
+MemoryAttachResult attach_memory(db::DesignDb& database, const SramMacro& macro);
+
+// Builds the behavioural model for the attached macro `macro_name` from its
+// stored design-database metadata. Returns nullopt when the macro is not
+// attached. The model starts with no injected faults; callers add faults to the
+// returned `SramMemory`.
+std::optional<SramMemory> memory_model(const db::DesignDb& database, std::string_view macro_name);
 
 }  // namespace gmax::bist
