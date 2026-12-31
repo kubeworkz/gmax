@@ -86,7 +86,22 @@ with parameters `ADDR_W` and `DATA_W` defaulted from the shape and
 Verilog identifiers (letters, digits, `_`). Invalid names, an invalid shape or a
 pipeline stage count above 4 return errors and no text.
 
-## 4. Verification
+## 4. Command line
+
+`gmax write_collar <rtl> <report> [--address-bits N] [--data-bits N] [--module-name NAME] [--controller-module NAME] [--pipeline-stages N]`
+writes the generated wrapper RTL to `<rtl>` and the gate-count report to `<report>`.
+
+- The CLI uses the same small-macro bounds as `run_bist`: `--address-bits` is
+  1..16 (default 4) and `--data-bits` is 1..64 (default 8). A value out of range
+  exits 1.
+- `--pipeline-stages` is 0..4 (default 0). `--module-name` defaults to
+  `sram_bist_wrapper` and `--controller-module` to `sram_bist_controller`. An
+  invalid value or identifier exits 1 before any file is written.
+- The report file contains the `collar_gate_report` line. Standard output prints
+  that line, then the wrapper path and the report path.
+- An unwritable RTL path or report path exits 2.
+
+## 5. Verification
 
 `collar` unit test (`tests/unit/collar_test.cpp`):
 
@@ -106,3 +121,9 @@ pipeline stage count above 4 return errors and no text.
 - pipeline: zero-stage default wrapper, one- and two-stage wrapper register
   chains and mux selection, refusal above four stages, model write/read latency,
   and pipeline clearing on BIST mode entry.
+
+`collar.cli` process test (`tests/process/collar_cli.cmake`): runs
+`write_collar` with defaults and with a custom 2 x 4 shape, two pipeline stages
+and custom module names; checks the RTL contents, the gate-count report file
+and the summary lines; checks the usage errors (exit 1) write no files and the
+unwritable RTL or report path errors (exit 2).

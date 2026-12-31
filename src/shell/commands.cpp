@@ -24,6 +24,7 @@
 #include "core/atpg/fault_list.h"
 #include "core/atpg/podem.h"
 #include "core/atpg/sat.h"
+#include "core/bist/collar.h"
 #include "core/bist/controller.h"
 #include "core/bist/march.h"
 #include "core/db/constraints.h"
@@ -1608,6 +1609,75 @@ ExitCode run_bist_handler(const Invocation& invocation, std::ostream& out, std::
     return result.passed ? ExitCode::Success : ExitCode::Design;
 }
 
+// WP-512: write the collar wrapper RTL for one SRAM macro and its per-macro
+// gate-count report. The shape bounds match run_bist: 1..16 address bits and
+// 1..64 data bits, default 4 x 8. Pipeline stages are 0..4, default 0.
+ExitCode write_collar_handler(const Invocation& invocation, std::ostream& out, std::ostream& err) {
+    const std::string& rtl_path = invocation.positionals[0];
+    const std::string& report_path = invocation.positionals[1];
+
+    std::uint64_t address_bits = 4;
+    std::uint64_t data_bits = 8;
+    std::uint64_t pipeline_stages = 0;
+    bist::WrapperOptions options;
+    if (const OptionValue* option = find_option(invocation, "address-bits")) {
+        if (!parse_u64(option->value, address_bits) || address_bits < 1 || address_bits > 16) {
+            err << "gmax: invalid --address-bits '" << option->value << "', expected 1..16\n";
+            return ExitCode::Usage;
+        }
+    }
+    if (const OptionValue* option = find_option(invocation, "data-bits")) {
+        if (!parse_u64(option->value, data_bits) || data_bits < 1 || data_bits > 64) {
+            err << "gmax: invalid --data-bits '" << option->value << "', expected 1..64\n";
+            return ExitCode::Usage;
+        }
+    }
+    if (const OptionValue* option = find_option(invocation, "pipeline-stages")) {
+        if (!parse_u64(option->value, pipeline_stages) ||
+            pipeline_stages > bist::kMaxWrapperPipelineStages) {
+            err << "gmax: invalid --pipeline-stages '" << option->value << "', expected 0.."
+                << bist::kMaxWrapperPipelineStages << '\n';
+            return ExitCode::Usage;
+        }
+    }
+    if (const OptionValue* option = find_option(invocation, "module-name")) {
+        options.module_name = option->value;
+    }
+    if (const OptionValue* option = find_option(invocation, "controller-module")) {
+        options.controller_module = option->value;
+    }
+    options.pipeline_stages = static_cast<std::uint32_t>(pipeline_stages);
+
+    const bist::MemoryShape shape{static_cast<std::uint32_t>(address_bits),
+                                  static_cast<std::uint32_t>(data_bits)};
+    const bist::WrapperRtl wrapper = bist::generate_wrapper(shape, options);
+    if (!wrapper.ok) {
+        for (const std::string& message : wrapper.errors) {
+            err << "gmax: " << message << '\n';
+        }
+        return ExitCode::Usage;
+    }
+    const bist::CollarGateCount gates = bist::collar_gate_count(shape, options.pipeline_stages);
+    const std::string report_text = bist::collar_gate_report(gates);
+
+    const db::Status rtl_written = report::write_text(rtl_path, wrapper.text);
+    if (!rtl_written.ok()) {
+        err << "gmax: cannot write collar RTL '" << rtl_path << "': " << rtl_written.message()
+            << '\n';
+        return ExitCode::Design;
+    }
+    const db::Status report_written = report::write_text(report_path, report_text);
+    if (!report_written.ok()) {
+        err << "gmax: cannot write collar report '" << report_path
+            << "': " << report_written.message() << '\n';
+        return ExitCode::Design;
+    }
+
+    out << report_text << "wrapper: " << options.module_name << " written to " << rtl_path << '\n'
+        << "report: written to " << report_path << '\n';
+    return ExitCode::Success;
+}
+
 }  // namespace
 
 bool register_commands(Cli& cli, std::string& error) {
@@ -1708,6 +1778,25 @@ bool register_commands(Cli& cli, std::string& error) {
         {"module-name", "NAME", "controller module name (default sram_bist_controller)"},
     };
     if (!cli.add_command(std::move(bist_spec), run_bist_handler, error)) {
+        return false;
+    }
+
+    CommandSpec collar_spec;
+    collar_spec.name = "write_collar";
+    collar_spec.summary =
+        "write the collar wrapper RTL and per-macro gate-count report for one SRAM macro";
+    collar_spec.positionals = {
+        {"rtl", "output Verilog wrapper file", true},
+        {"report", "output gate-count report file", true},
+    };
+    collar_spec.options = {
+        {"address-bits", "N", "memory address bits, 1..16 (default 4)"},
+        {"data-bits", "N", "memory data bits, 1..64 (default 8)"},
+        {"module-name", "NAME", "wrapper module name (default sram_bist_wrapper)"},
+        {"controller-module", "NAME", "BIST controller module name (default sram_bist_controller)"},
+        {"pipeline-stages", "N", "functional pipeline stages, 0..4 (default 0)"},
+    };
+    if (!cli.add_command(std::move(collar_spec), write_collar_handler, error)) {
         return false;
     }
     return cli.add_command(std::move(smoke_spec), sat_smoke_handler, error);
