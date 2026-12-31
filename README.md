@@ -4,7 +4,7 @@
 
 The implementation is **one C++20 command-line tool**, not a collection of unrelated executables. The separate tools in this repository are command surfaces and owned components that share one versioned design database, the same IDs, names, constraints and provenance. That is deliberate: the netlist that is checked must be the netlist that is tested.
 
-> **Status:** foundation work is in place and the current command surface runs a gate-level netlist through fault-list generation and stuck-at ATPG. This is not yet a production ATPG release: scan insertion/stitching, the DRC engine and pattern export are still planned. See the [architecture](dft-atpg-platform-architecture-grx930-g100.md) and [implementation plan](dft-atpg-implementation-plan.md) for the full roadmap.
+> **Status:** foundation work is in place and the command surface covers netlist intake, scan insertion and stitching, scan DRC, fault-list generation, stuck-at ATPG, STIL pattern export/import and SRAM BIST. This is not yet a production ATPG release: the frozen grx930 inputs (TBD-01/TBD-03) and formal equivalence evidence are still open. See the [architecture](dft-atpg-platform-architecture-grx930-g100.md) and [implementation plan](dft-atpg-implementation-plan.md) for the full roadmap.
 
 ## Tools at a glance
 
@@ -20,12 +20,16 @@ The implementation is **one C++20 command-line tool**, not a collection of unrel
 | Fault simulation | C++ library (`src/core/sim`) | 64-lane bit-parallel fault simulation with a scalar-reference differential test. `sim::MemorySimulator` evaluates scalar gate-level simulation with the attached WP-511 `SramMemory` models for `MEMORY` gates; plain `sim::evaluate()` still returns X for `MEMORY`. No standalone CLI command yet. |
 | SAT smoke check | `gmax sat_smoke` | Runs one SAT and one UNSAT fault through the SAT boundary and writes a diagnostic report. |
 | SRAM macro intake | `gmax read_macro` | Reads WP-511 macro metadata. `--design`/`--output` attaches it to a `.dfdb`, replacing the macro module's `BLACKBOX` gates with `MEMORY` gates and storing the metadata. |
+| Scan insertion and stitching | `gmax insert_scan` | Replaces `Dff` gates with `ScanCell` gates (mux-D or dedicated scan-flop path from the mapping table), partitions chains by clock, writes the scan map, scan report, scan-inserted netlist and DEF, and accepts a `.dfdb` or gate-level Verilog input with the Liberty set. |
+| Scan DRC | `gmax run_drc` | Runs the DFT001–DFT020 rule set over a design and optional scan map and writes a JSON report, with waivers checked at load. |
+| Pattern IR and STIL | `gmax read_stil`, `run_atpg` | `run_atpg` can write STIL 1.1; `read_stil` reads STIL 1.1 or SPF back into the canonical pattern IR. |
+| SRAM BIST | `gmax run_bist`, `gmax write_collar` | Runs a March sequence over the built-in memory model and writes BIST controller and collar wrapper RTL. |
 
 ### Planned next
 
 | Tool | Planned location | Scope |
 |---|---|---|
-| Scan replacement and stitching | `src/core/dft` | Mux-D replacement from `test_cell`, dedicated scan-flop path, chain assignment, lockup insertion and scan map output. |
+| Physical-aware stitching | `src/core/dft` | DEF/LEF ingest and wirelength-aware chain ordering (WP-311). |
 | DRC engine | `src/core/dft` | DFT001–DFT020 rule checks, union-find clock domains, SCC and X-reachability checks, waivers and auto-fix. |
 | Pattern IR and writers | `src/core/pattern` | Canonical pattern IR, STIL 1.1 output, WGL and tester cycle/timing files. |
 | Test compression | `src/core/compress` | XOR/Illinois/EDT-style network and compression-aware ATPG constraints. |

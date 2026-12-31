@@ -276,6 +276,13 @@ target_link_libraries(scan_map_test PRIVATE gmax_core)
 gmax_set_warnings(scan_map_test)
 gmax_set_sanitizers(scan_map_test)
 
+add_executable(scan_insert_test
+  scan_insert_test.cpp)
+target_link_libraries(scan_insert_test PRIVATE gmax_core)
+gmax_set_warnings(scan_insert_test)
+gmax_set_sanitizers(scan_insert_test)
+add_test(NAME scan_insert COMMAND scan_insert_test)
+
 add_test(NAME scan_map COMMAND scan_map_test)
 
 add_executable(scan_frame_test
@@ -329,6 +336,12 @@ gmax_set_warnings(sram_test)
 gmax_set_sanitizers(sram_test)
 
 add_test(NAME sram COMMAND sram_test)
+
+add_executable(scan_fixture
+  scan_fixture.cpp)
+target_link_libraries(scan_fixture PRIVATE gmax_core)
+gmax_set_warnings(scan_fixture)
+gmax_set_sanitizers(scan_fixture)
 
 add_executable(bist_rtl_fixture
   bist_rtl_fixture.cpp)

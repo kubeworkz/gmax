@@ -1271,16 +1271,19 @@ Status validate_flat(const FlatNetlist& flat, const StringTable& strings) {
         }
     }
     for (std::size_t gate = 0; gate < gate_count; ++gate) {
-        if (flat.clock_edge[gate] == ClockEdge::Falling && flat.type[gate] != GateType::Dff) {
-            return fail(Error::BadPayload, "a gate that is not a DFF has a falling clock edge");
+        if (flat.clock_edge[gate] == ClockEdge::Falling && flat.type[gate] != GateType::Dff &&
+            flat.type[gate] != GateType::ScanCell) {
+            return fail(Error::BadPayload,
+                        "a gate that is not a DFF or SCAN_CELL has a falling clock edge");
         }
         const auto enable = flat.enable[gate];
         if (enable != kInvalidId) {
             if (enable >= net_count) {
                 return fail(Error::BadPayload, "an enable names a net that does not exist");
             }
-            if (flat.type[gate] != GateType::Dff) {
-                return fail(Error::BadPayload, "a gate that is not a DFF carries an enable");
+            if (flat.type[gate] != GateType::Dff && flat.type[gate] != GateType::ScanCell) {
+                return fail(Error::BadPayload,
+                            "a gate that is not a DFF or SCAN_CELL carries an enable");
             }
             const auto enable_begin = flat.fanins.begin() + flat.fanin_begin[gate];
             const auto enable_end = flat.fanins.begin() + flat.fanin_begin[gate + 1];
@@ -1296,9 +1299,11 @@ Status validate_flat(const FlatNetlist& flat, const StringTable& strings) {
                 return fail(Error::BadPayload,
                             "an asynchronous control names a net that does not exist");
             }
-            if (flat.type[gate] != GateType::Dff && flat.type[gate] != GateType::Dlat) {
+            if (flat.type[gate] != GateType::Dff && flat.type[gate] != GateType::Dlat &&
+                flat.type[gate] != GateType::ScanCell) {
                 return fail(Error::BadPayload,
-                            "a gate that is not a DFF or DLAT carries an asynchronous control");
+                            "a gate that is not a DFF, DLAT or SCAN_CELL carries an asynchronous "
+                            "control");
             }
             const auto begin = flat.fanins.begin() + flat.fanin_begin[gate];
             const auto end = flat.fanins.begin() + flat.fanin_begin[gate + 1];

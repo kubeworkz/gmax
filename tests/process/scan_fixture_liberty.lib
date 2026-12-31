@@ -1,0 +1,27 @@
+library (grx930_fixture) {
+  cell (DFF_X1) {
+    area : 1.0;
+    pin (D) { direction : input; }
+    pin (CLK) { direction : input; clock : true; }
+    pin (Q) {
+      direction : output;
+      ff (IQ) { next_state : "D"; clocked_on : "CLK"; }
+    }
+  }
+  cell (SDFF_X1) {
+    area : 1.5;
+    test_cell () {
+      pin (Q) { signal_type : test_scan_out; }
+      pin (SI) { signal_type : test_scan_in; }
+      pin (SE) { signal_type : test_scan_enable; }
+    }
+    pin (D) { direction : input; }
+    pin (CLK) { direction : input; clock : true; }
+    pin (SI) { direction : input; }
+    pin (SE) { direction : input; }
+    pin (Q) {
+      direction : output;
+      ff (IQ) { next_state : "D"; clocked_on : "CLK"; }
+    }
+  }
+}

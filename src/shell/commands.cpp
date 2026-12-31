@@ -41,7 +41,9 @@
 #include "core/dft/capture_refusal.h"
 #include "core/dft/drc.h"
 #include "core/dft/scan_frame.h"
+#include "core/dft/scan_insert.h"
 #include "core/dft/scan_map.h"
+#include "core/frontend/decompose.h"
 #include "core/frontend/diagnostics.h"
 #include "core/frontend/sdc.h"
 #include "core/frontend/sdc_constraints.h"
@@ -1158,11 +1160,11 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
             return ExitCode::Design;
         }
         if (pattern_context) {
-            out << "pattern report: '" << patterns_path.string() << "'" << "\n";
-            out << "pattern STIL: '" << stil_path.string() << "'" << "\n";
+            out << "pattern report: '" << patterns_path.generic_string() << "'" << "\n";
+            out << "pattern STIL: '" << stil_path.generic_string() << "'" << "\n";
         }
-        out << "coverage report: '" << coverage_path.string() << "'\n";
-        out << "run manifest: '" << manifest_path.string() << "'\n";
+        out << "coverage report: '" << coverage_path.generic_string() << "'\n";
+        out << "run manifest: '" << manifest_path.generic_string() << "'\n";
     }
 
     return aborted == 0 ? ExitCode::Success : ExitCode::AtpgIncomplete;
@@ -1600,6 +1602,219 @@ ExitCode run_drc_handler(const Invocation& invocation, std::ostream& out, std::o
     return drc_report.errors == 0 ? ExitCode::Success : ExitCode::Drc;
 }
 
+std::vector<std::string> split_comma(const std::string& text) {
+    std::vector<std::string> parts;
+    std::size_t begin = 0;
+    while (begin <= text.size()) {
+        const std::size_t comma = text.find(',', begin);
+        const std::size_t end = comma == std::string::npos ? text.size() : comma;
+        if (end > begin) {
+            parts.push_back(text.substr(begin, end - begin));
+        }
+        if (comma == std::string::npos) {
+            break;
+        }
+        begin = comma + 1;
+    }
+    return parts;
+}
+
+bool load_library_set(const std::string& paths, frontend::Library& out, std::string& error) {
+    out = frontend::Library{};
+    for (const std::string& path : split_comma(paths)) {
+        frontend::Library one;
+        const db::Status status = frontend::read_library_file(path, one);
+        if (!status.ok()) {
+            error = "cannot read Liberty set '" + path + "': " + status.message();
+            return false;
+        }
+        if (out.name.empty()) {
+            out.name = one.name;
+        }
+        for (frontend::Cell& cell : one.cells) {
+            if (out.find_cell(cell.name) != nullptr) {
+                error = "Liberty cell '" + cell.name + "' appears in more than one library file";
+                return false;
+            }
+            cell.index = static_cast<std::uint32_t>(out.cells.size());
+            out.cells.push_back(std::move(cell));
+        }
+    }
+    if (out.cells.empty()) {
+        error = "the Liberty set has no cells";
+        return false;
+    }
+    return true;
+}
+
+bool same_path(const std::string& a, const std::string& b) {
+    if (a == b) {
+        return true;
+    }
+    std::error_code error;
+    return std::filesystem::exists(a, error) && std::filesystem::equivalent(a, b, error) && !error;
+}
+
+// WP-101/WP-102: scan replacement and chain stitching. The design input is a
+// flattened .dfdb database or a Verilog netlist (Yosys is run when --top is
+// given). The Liberty set, scan-cell mapping table and scan specification drive
+// the pass; every output path is explicit and the input is never overwritten.
+ExitCode insert_scan_handler(const Invocation& invocation, std::ostream& out, std::ostream& err) {
+    const std::vector<std::string>& positionals = invocation.positionals;
+    const std::string& design_input = positionals[0];
+    const std::string& library_paths = positionals[1];
+    const std::string& mapping_path = positionals[2];
+    const std::string& spec_path = positionals[3];
+    const std::string& report_path = positionals[4];
+
+    const OptionValue* design_option = find_option(invocation, "design");
+    const OptionValue* map_option = find_option(invocation, "scan-map");
+    const OptionValue* netlist_option = find_option(invocation, "netlist");
+    const OptionValue* def_option = find_option(invocation, "def");
+    if (design_option == nullptr || map_option == nullptr || netlist_option == nullptr ||
+        def_option == nullptr) {
+        err << "gmax: insert_scan needs --design, --scan-map, --netlist and --def output paths\n";
+        return ExitCode::Usage;
+    }
+    const std::string& design_out = design_option->value;
+    const std::string& map_out = map_option->value;
+    const std::string& netlist_out = netlist_option->value;
+    const std::string& def_out = def_option->value;
+    if (same_path(design_input, design_out) || same_path(design_input, map_out) ||
+        same_path(design_input, report_path) || same_path(design_input, netlist_out) ||
+        same_path(design_input, def_out)) {
+        err << "gmax: insert_scan never overwrites its input design\n";
+        return ExitCode::Usage;
+    }
+
+    frontend::Library library;
+    std::string library_error;
+    if (!load_library_set(library_paths, library, library_error)) {
+        err << "gmax: " << library_error << '\n';
+        return ExitCode::Design;
+    }
+
+    const dft::ScanMappingReadResult mapping_result = dft::read_scan_mapping_file(mapping_path);
+    if (!mapping_result.ok) {
+        for (const std::string& message : mapping_result.errors) {
+            err << "gmax: " << mapping_path << ": " << message << '\n';
+        }
+        return ExitCode::Design;
+    }
+    const dft::ScanSpecReadResult spec_result = dft::read_scan_spec_file(spec_path);
+    if (!spec_result.ok) {
+        for (const std::string& message : spec_result.errors) {
+            err << "gmax: " << spec_path << ": " << message << '\n';
+        }
+        return ExitCode::Design;
+    }
+
+    db::DesignDb database;
+    const bool is_dfdb = std::filesystem::path(design_input).extension() == ".dfdb";
+    if (is_dfdb) {
+        const db::Status loaded = db::DesignDb::load(design_input, database);
+        if (!loaded.ok()) {
+            err << "gmax: cannot load design '" << design_input << "': " << loaded.message()
+                << '\n';
+            return ExitCode::Design;
+        }
+    } else {
+        const OptionValue* top_option = find_option(invocation, "top");
+        if (top_option == nullptr || top_option->value.empty()) {
+            err << "gmax: insert_scan on a Verilog netlist needs --top <module>\n";
+            return ExitCode::Usage;
+        }
+        frontend::YosysOptions options;
+        options.netlist = design_input;
+        options.top = top_option->value;
+        options.liberty_files = split_comma(library_paths);
+        options.proc = true;
+        const db::Status decomposed = frontend::decompose_library(library, options.library_design);
+        if (!decomposed.ok()) {
+            err << "gmax: cannot decompose the Liberty set: " << decomposed.message() << '\n';
+            return ExitCode::Design;
+        }
+        const frontend::YosysResult result = frontend::elaborate_with_yosys(options);
+        if (!result.ok) {
+            print_diagnostics(result.diagnostics, err);
+            return ExitCode::Design;
+        }
+        database.design() = result.design;
+        const db::Status flattened = database.flatten();
+        if (!flattened.ok()) {
+            err << "gmax: cannot flatten the design: " << flattened.message() << '\n';
+            return ExitCode::Design;
+        }
+    }
+
+    if (const OptionValue* sdc_option = find_option(invocation, "sdc")) {
+        const frontend::SdcResult sdc = frontend::read_sdc_file(sdc_option->value);
+        if (!sdc.diagnostics.empty()) {
+            print_diagnostics(sdc.diagnostics, err);
+        }
+        if (!sdc.ok) {
+            return ExitCode::Design;
+        }
+        database.constraints() = frontend::to_constraints(sdc.constraints, sdc.diagnostics);
+    }
+
+    const dft::InsertResult result =
+        dft::insert_scan(database, library, mapping_result.mapping, spec_result.spec);
+    if (!result.ok) {
+        for (const std::string& message : result.errors) {
+            err << "gmax: " << message << '\n';
+        }
+        return ExitCode::Design;
+    }
+
+    const db::Status saved = result.database.save(design_out);
+    if (!saved.ok()) {
+        err << "gmax: cannot write design '" << design_out << "': " << saved.message() << '\n';
+        return ExitCode::Design;
+    }
+    const db::Status map_written = report::write_text(map_out, dft::scan_map_json(result));
+    if (!map_written.ok()) {
+        err << "gmax: cannot write scan map '" << map_out << "': " << map_written.message() << '\n';
+        return ExitCode::Design;
+    }
+    const db::Status report_written =
+        report::write_text(report_path, dft::scan_report_json(result.report));
+    if (!report_written.ok()) {
+        err << "gmax: cannot write scan report '" << report_path
+            << "': " << report_written.message() << '\n';
+        return ExitCode::Design;
+    }
+    const db::Status netlist_written =
+        report::write_text(netlist_out, dft::scan_netlist_verilog(result));
+    if (!netlist_written.ok()) {
+        err << "gmax: cannot write scan netlist '" << netlist_out
+            << "': " << netlist_written.message() << '\n';
+        return ExitCode::Design;
+    }
+    const db::Status def_written = report::write_text(def_out, dft::scan_layout_def(result));
+    if (!def_written.ok()) {
+        err << "gmax: cannot write scan DEF '" << def_out << "': " << def_written.message() << '\n';
+        return ExitCode::Design;
+    }
+
+    out << "scan style: " << result.report.scan_style << '\n';
+    out << "scan enable: " << result.report.scan_enable << '\n';
+    out << "flops: " << result.report.flops << '\n';
+    out << "scan cells: " << result.report.scan_cells << " (mux_d " << result.report.mux_d_cells
+        << ", dedicated " << result.report.dedicated_cells << ")\n";
+    out << "chains: " << result.report.chain_count << " (length " << result.report.chain_length_min
+        << ".." << result.report.chain_length_max << ", skew "
+        << (result.report.achieved_skew * 100.0) << "%)\n";
+    out << "lockups: " << result.report.lockups << '\n';
+    out << "scan map hash: " << report::hex32(result.report.chain_map_hash) << '\n';
+    out << "design: " << design_out << '\n';
+    out << "scan map: " << map_out << '\n';
+    out << "report: " << report_path << '\n';
+    out << "netlist: " << netlist_out << '\n';
+    out << "def: " << def_out << '\n';
+    return ExitCode::Success;
+}
+
 // WP-513: run a March sequence over the built-in array memory model and write
 // the generated BIST controller RTL. The sequence argument is either a built-in
 // name (`mats_plus` or `march_c_minus`) or the path of a programmable sequence
@@ -2008,6 +2223,30 @@ bool register_commands(Cli& cli, std::string& error) {
         {"pipeline-stages", "N", "functional pipeline stages, 0..4 (default 0)"},
     };
     if (!cli.add_command(std::move(collar_spec), write_collar_handler, error)) {
+        return false;
+    }
+
+    CommandSpec insert_spec;
+    insert_spec.name = "insert_scan";
+    insert_spec.summary =
+        "replace flip-flops with scan cells, stitch chains and write the scan map, report, "
+        "netlist and DEF";
+    insert_spec.positionals = {
+        {"design", "input .dfdb database or Verilog netlist", true},
+        {"liberty", "Liberty file, or comma-separated Liberty files", true},
+        {"scan_cells", "scan-cell mapping table JSON (G0 section 6.2 columns)", true},
+        {"scan_spec", "scan specification JSON (TBD-03 fields)", true},
+        {"report", "output scan report JSON", true},
+    };
+    insert_spec.options = {
+        {"design", "out.dfdb", "output scan-inserted design database"},
+        {"scan-map", "map.json", "output scan chain map JSON"},
+        {"netlist", "out.v", "output scan-inserted Verilog netlist"},
+        {"def", "out.def", "output scan DEF"},
+        {"top", "NAME", "top module name for a Verilog netlist input"},
+        {"sdc", "constraints.sdc", "SDC constraints to attach to the output database"},
+    };
+    if (!cli.add_command(std::move(insert_spec), insert_scan_handler, error)) {
         return false;
     }
     return cli.add_command(std::move(smoke_spec), sat_smoke_handler, error);

@@ -1,0 +1,13 @@
+{
+  "chip": "grx930",
+  "block": "scan_top",
+  "scan_style": "mux_d",
+  "scan_enable": "se",
+  "test_clocks": ["clk"],
+  "chain_count": 8,
+  "max_chain_skew": 0.05,
+  "lockup": "auto",
+  "scan_in_prefix": "si_",
+  "scan_out_prefix": "so_",
+  "acknowledge_fallback": false
+}

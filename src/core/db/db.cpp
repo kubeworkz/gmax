@@ -156,21 +156,25 @@ Status DesignDb::flatten() {
 
             for (const Gate& gate : module.gates) {
                 const bool has_async = !gate.async_clear.empty() || !gate.async_preset.empty();
-                if (has_async && gate.type != GateType::Dff && gate.type != GateType::Dlat) {
-                    return Status::failure(
-                        Error::BadPayload,
-                        "gate '" + gate.name +
-                            "' carries an asynchronous control but is not a DFF or DLAT");
-                }
-                if (!gate.enable.empty() && gate.type != GateType::Dff) {
+                if (has_async && gate.type != GateType::Dff && gate.type != GateType::Dlat &&
+                    gate.type != GateType::ScanCell) {
                     return Status::failure(Error::BadPayload,
                                            "gate '" + gate.name +
-                                               "' carries an enable but is not a DFF");
+                                               "' carries an asynchronous control but is not a "
+                                               "DFF, DLAT or SCAN_CELL");
                 }
-                if (gate.clock_edge == ClockEdge::Falling && gate.type != GateType::Dff) {
+                if (!gate.enable.empty() && gate.type != GateType::Dff &&
+                    gate.type != GateType::ScanCell) {
                     return Status::failure(Error::BadPayload,
                                            "gate '" + gate.name +
-                                               "' has a falling clock edge but is not a DFF");
+                                               "' carries an enable but is not a DFF or SCAN_CELL");
+                }
+                if (gate.clock_edge == ClockEdge::Falling && gate.type != GateType::Dff &&
+                    gate.type != GateType::ScanCell) {
+                    return Status::failure(Error::BadPayload,
+                                           "gate '" + gate.name +
+                                               "' has a falling clock edge but is not a DFF or "
+                                               "SCAN_CELL");
                 }
                 for (const std::string* control :
                      {&gate.enable, &gate.async_clear, &gate.async_preset}) {

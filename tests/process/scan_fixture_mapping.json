@@ -1,0 +1,18 @@
+{
+  "rows": [
+    {
+      "library_cell": "DFF_X1",
+      "sequential_type": "dff",
+      "data_pin": "D",
+      "clock_pin": "CLK",
+      "enable_pin": "",
+      "async_pins": [],
+      "scan_data_pin": "SI",
+      "scan_enable_pin": "SE",
+      "scan_out_pin": "Q",
+      "active_levels": "CLK rising; SE high",
+      "scan_equivalent_cell": "SDFF_X1",
+      "source": "test_cell"
+    }
+  ]
+}

@@ -46,6 +46,11 @@ struct YosysOptions {
     std::string top;
     std::string netlist;
     std::vector<std::string> libraries;
+    // Liberty files loaded into Yosys with `read_liberty -lib`, so a netlist may
+    // instantiate library cells by name. `library_design` is the decomposed
+    // library the JSON importer expands those instances through.
+    std::vector<std::string> liberty_files;
+    db::Design library_design;
 
     // Empty means a unique directory under the system temp directory. A
     // supplied directory is used as-is and its files are kept.
