@@ -340,6 +340,15 @@ add_test(NAME bist.cli
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/bist-cli
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/bist_cli.cmake)
 
+# WP-512: write_collar writes the collar wrapper RTL for one SRAM macro and its
+# per-macro gate-count report. The process test pins defaults, custom shape,
+# pipeline stages, module names, gate-count lines and error paths.
+add_test(NAME collar.cli
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/collar-cli
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/collar_cli.cmake)
+
 # WP-513: the generated MATS+ and March C- BIST controllers are compiled with
 # Icarus Verilog and simulated over a small memory. The clean run must match
 # the March engine's CRC-32 signature and a stuck-at cell must raise fail. The

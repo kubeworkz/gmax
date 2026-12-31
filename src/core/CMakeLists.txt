@@ -6,6 +6,7 @@ add_library(gmax_core STATIC
   atpg/logic5.cpp
   atpg/podem.cpp
   atpg/sat.cpp
+  bist/collar.cpp
   bist/controller.cpp
   bist/march.cpp
   db/constraints.cpp
