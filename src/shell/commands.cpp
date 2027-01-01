@@ -48,6 +48,7 @@
 #include "core/frontend/sdc.h"
 #include "core/frontend/sdc_constraints.h"
 #include "core/frontend/yosys.h"
+#include "core/pattern/compact.h"
 #include "core/pattern/ir.h"
 #include "core/pattern/ir_build.h"
 #include "core/pattern/pattern.h"
@@ -946,6 +947,22 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         }
     }
 
+    // WP-105 slice 2: the greedy merge pass runs once after the workers join, in
+    // collapsed-fault order, so it is single-threaded and cannot see completion
+    // order (ADR-011). Re-grading compares through the run's own graded
+    // observation list, and every merged pattern is checked against its whole
+    // covered set before it is kept.
+    pattern::GradedFrame graded_frame;
+    graded_frame.observation_nets = graded_observables;
+    std::vector<pattern::GradedFault> graded_faults;
+    graded_faults.reserve(grade_count);
+    for (std::size_t index = 0; index < grade_count; ++index) {
+        graded_faults.push_back({static_cast<std::uint32_t>(index), faults.collapsed[index]});
+    }
+    const pattern::CompactResult compacted = pattern::compact_patterns(
+        database.flat(), database.strings(), graded_frame, pattern_set.patterns, graded_faults);
+    pattern_set.patterns = compacted.patterns;
+
     report::CoverageSummary summary;
     summary.raw = faults.raw.size();
     summary.collapsed = faults.collapsed.size();
@@ -994,6 +1011,7 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
     const std::size_t pattern_frame_count = frames.size() * pattern_set.patterns.size();
     out << "patterns: " << pattern_set.patterns.size() << "\n";
     out << "frames: " << pattern_frame_count << "\n";
+    out << "merged: " << compacted.merged << " refused: " << compacted.refused << "\n";
     out << "coverage raw: " << summary.raw_detected << '/' << summary.raw << "\n";
     out << "coverage collapsed: " << summary.detected << '/' << summary.collapsed << "\n";
     out << "coverage testable: " << summary.detected << '/' << (summary.detected + summary.aborted)

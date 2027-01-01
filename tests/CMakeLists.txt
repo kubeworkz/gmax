@@ -219,6 +219,15 @@ add_test(NAME cli.pattern-unmasked
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-pattern-unmasked
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/pattern_unmasked.cmake)
 
+# WP-105 slice 2: the greedy merge pass re-grades each merge and packs two pairs
+# of compatible patterns into two, leaving coverage untouched.
+add_test(NAME cli.compact-static
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:compact_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-compact-static
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/compact_static.cmake)
+
 # ADR-013 s4: an incomplete-constraints run refuses before grading and leaves
 # no report directory behind, because creation is deferred to write time.
 add_test(NAME cli.report-dir-incomplete

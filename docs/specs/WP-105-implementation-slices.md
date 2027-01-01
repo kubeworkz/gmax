@@ -88,7 +88,10 @@ ordering choice a reader will want to re-argue:
   it does not get lost, and WP-106's first PR inherits a consumer that already
   wants frames.
 
-## 2. Slice 1 — A pattern for every run, and what it covers (1.5 ew)
+## 2. Slice 1 — A pattern for every run, and what it covers (1.5 ew) — **DONE**
+
+- Status: **done** in commit `7590e7c` on `feat/dft-atpg-combined`; that commit
+  landed the report-shape change and the gate pack re-pin described below.
 
 **What lands.** Two additions to the record, no compaction yet.
 

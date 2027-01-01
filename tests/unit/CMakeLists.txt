@@ -343,6 +343,19 @@ target_link_libraries(scan_fixture PRIVATE gmax_core)
 gmax_set_warnings(scan_fixture)
 gmax_set_sanitizers(scan_fixture)
 
+add_executable(compact_test
+  compact_test.cpp)
+target_link_libraries(compact_test PRIVATE gmax_core)
+gmax_set_warnings(compact_test)
+gmax_set_sanitizers(compact_test)
+add_test(NAME compact COMMAND compact_test)
+
+add_executable(compact_fixture
+  compact_fixture.cpp)
+target_link_libraries(compact_fixture PRIVATE gmax_core)
+gmax_set_warnings(compact_fixture)
+gmax_set_sanitizers(compact_fixture)
+
 add_executable(bist_rtl_fixture
   bist_rtl_fixture.cpp)
 target_link_libraries(bist_rtl_fixture PRIVATE gmax_core)

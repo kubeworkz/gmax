@@ -34,6 +34,7 @@ add_library(gmax_core STATIC
   frontend/sdc_constraints.cpp
   frontend/yosys.cpp
   frontend/yosys_recipe.cpp
+  pattern/compact.cpp
   pattern/ir.cpp
   pattern/ir_build.cpp
   pattern/replay.cpp
