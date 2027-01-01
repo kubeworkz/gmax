@@ -11,7 +11,8 @@
   12.1–12.5 and the plan's WP-106 row above them.
 - Checked against the code at `b2c612c`; slice 1 as-built verification is
   recorded in section 2 (`b111914`, gate-pack source re-pin `642e401`); slice 2
-  as-built verification is recorded in section 3.
+  as-built verification is recorded in section 3; slice 3 as-built verification
+  is recorded in section 4.
 
 > The branch already carries the WP-106 draft merged from
 > `feat/wp-106-pattern-ir` as `fce6e53` (`b028478`, `a58d534`, `a4ec6c0`):
@@ -203,8 +204,34 @@ vendor-simulator run stays the P1 acceptance activity.
 
 ## 4. Slice 3 — Fuzz targets and seed corpora (2 ew)
 
-**Status.** The targets, corpora and seed smoke test are in the tree from
-`b028478`. This slice owns the corpus coverage and the clang job.
+**Status: done — targets, corpora and seed smoke test verified 2027-01-01.** The
+targets, corpora and seed smoke test were already in the tree from `b028478`.
+This slice owns the corpus coverage and the clang job.
+
+**As-built verification.**
+
+- Targets: `fuzz_stil`, `fuzz_liberty` and `fuzz_yosys` build only with
+  `-DGMAX_BUILD_FUZZERS=ON` and clang (the CMake configure fails on other
+  compilers); each links `gmax_core`, builds with `-fsanitize=fuzzer,address,undefined`
+  and is registered as `fuzz.stil`, `fuzz.liberty` and `fuzz.yosys` with
+  `-runs=500` over its corpus directory.
+- Corpora: each corpus has two seeds — a valid document and a malformed one:
+  `stil/basic.stil` and `stil/truncated.stil`, `liberty/basic.lib` and
+  `liberty/junk.lib`, `yosys/basic.json` and `yosys/broken.json`.
+- Seed smoke test: `fuzz.seeds` builds with the normal compiler and runs in the
+  default ctest matrix. The gap closed in this slice: the smoke test now
+  requires at least one malformed seed per corpus and checks that every
+  malformed seed returns a non-empty error (the STIL reader's `error`, the
+  Liberty reader's `Status::message()`, and an error diagnostic with a non-empty
+  message from the Yosys importer). Before this slice it only required one valid
+  seed per corpus and checked the empty error on STIL only.
+- Checks: `fuzz.seeds` passes after the change; the readers and corpora did not
+  change, so no gate pack hash moved. The clang libFuzzer targets were not built
+  locally (no clang build in this workspace); they are the clang job of the
+  slice and stay unverified here.
+
+**Remaining for the package.** Slice 4 remains; vendor STIL simulator acceptance
+stays P1.
 
 **What lands.** One libFuzzer target per text reader — Yosys JSON, Liberty and
 STIL/SPF — built with `-DGMAX_BUILD_FUZZERS=ON` and clang. A compiler-independent
@@ -241,7 +268,7 @@ existing coverage pins (c432 479/5, c499 574/574) stay green.
 |---|---|---|---|---|---|
 | 1 | `ir.{h,cpp}`, `ir_build.{h,cpp}`, `stil.{h,cpp}`, `compact.h`, `commands.cpp` | IR frames and annotations, `patterns.stil`, seed seam | `stil_test`, `cli.pattern-stil`, compact tests | 4.5 | done; as-built in section 2 |
 | 2 | `stil.{h,cpp}`, `commands.cpp` (`read_stil`) | STIL/SPF reader and round trip | `stil_test`, `cli.pattern-stil` | 3 | done; as-built in section 3 |
-| 3 | `tests/fuzz/*` | fuzz targets and corpora | `fuzz.seeds`, clang fuzz tests | 2 | present |
+| 3 | `tests/fuzz/*` | fuzz targets and corpora | `fuzz.seeds`, clang fuzz tests | 2 | done; as-built in section 4 |
 | 4 | `docs/specs`, `docs/gates/G0-gate-pack.md` | as-built record, re-pin if needed | full matrix | 1.5 | — |
 
 Cumulative effort is the plan's 11 ew; the split is indicative.
