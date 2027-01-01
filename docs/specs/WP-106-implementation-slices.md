@@ -1,0 +1,216 @@
+# WP-106 — Implementation slices
+
+- Status: **DRAFT — planning sketch. The tree already carries a WP-106 draft
+  from the merged `feat/wp-106-pattern-ir` branch; see below.**
+- Owner: FE (ATPG for the compaction seam).
+- Package: WP-106 *Pattern IR and STIL* (plan section 5, 11 ew, depends on
+  WP-104).
+- Design: none promoted yet. Until one exists, `docs/adr/ADR-010-pattern-ir.md`,
+  the WP-104 design note's sections 3, 4 and 11.2, and the WP-105 design note's
+  sections 1.1 and 9 are the design authority, with architecture sections
+  12.1–12.5 and the plan's WP-106 row above them.
+- Checked against the code at `902cf85`.
+
+> The branch already carries the WP-106 draft merged from
+> `feat/wp-106-pattern-ir` as `fce6e53` (`b028478`, `a58d534`, `a4ec6c0`):
+> `src/core/pattern/ir.{h,cpp}`, `ir_build.{h,cpp}`, `stil.{h,cpp}`,
+> `read_stil`, the fuzz targets and corpora, `stil_test` and
+> `cli.pattern-stil`. This sketch starts from that base and says for each slice
+> what is already in the tree and what still closes the package. The open points
+> are the compaction seed seam and multi-fault annotations from `Pattern::covers`;
+> no slice is marked done here.
+
+## 1. Ordering and ground rules
+
+Frames and the STIL writer come first because every later consumer reads the
+IR; the reader and round trip close the writer loop; fuzz targets guard the
+three text readers; close-out records what shipped. Every slice follows the
+same rules as WP-104 and WP-105:
+
+- one slice, one PR, tests in the same commit; `ctest`, `check-format.sh` and
+  `check-doc-drift.py` stay green at every slice;
+- `-Werror` stays on, no new dependency, no `.dfdb` format change;
+- X is a mask bit, never a substituted 0 or 1; high-Z is preserved or masked and
+  flagged (architecture 12.4);
+- the IR is the only pattern type across a module boundary; STIL, replay and
+  parity consume it, and no writer-specific field enters the IR core (ADR-010
+  rule 1);
+- equality is over normalized IR fields, not STIL text (ADR-010 rule 4);
+- determinism is tested per slice: two runs, one and N threads, byte-identical
+  pattern hashes and reports (ADR-011);
+- coverage does not move; `cli.iscas85` keeps pinning 479/5 and 574/574;
+- a slice that moves a pattern or report identity carries the
+  `docs/gates/G0-gate-pack.md` re-pin and names the artifact.
+
+Three decisions this sketch takes:
+
+1. **Frames come from WP-104, not a second model.** The IR consumes the
+   `scan::ScanFrame` list the run already builds for the capture procedure and
+   mask. It copies chain, bit order, values and mask cycles; it adds no
+   provisional state list (WP-104 section 11.2).
+2. **The compaction seed seam is `compact.h`'s `MergeCandidate`.** WP-105 left
+   one seam on purpose: its comment says WP-106's frame lands there and replaces
+   the seed source in one place. The candidate's seeds come from the frame view
+   rather than from a second seed list on the run record. `compatible`, `merge`,
+   `evaluate_pattern`, `absorb` and `absorb_patterns` keep their semantics,
+   caps, tie-breaks and output order.
+3. **STIL is a thin writer over the IR.** The writer emits the architecture 12.2
+   subset. Fields the common subset has no standard home for — the versioned pin
+   map, timing details, masks, high-Z flags and frame bits — are written as
+   `// gmax ...` comments and restored by the reader, per ADR-010 rule 7. STIL
+   export stays gated on `mask_applied` as WP-105 left it; no report schema
+   changes.
+
+### 1.1 What is already in the tree
+
+The merged branch already provides the IR types, frame conversion, canonical
+payload and hash, `build_pattern_ir`, the STIL writer and STIL/SPF reader, the
+`read_stil` command, the manifest STIL fields, the three fuzz targets with seed
+corpora, `stil_test` and `cli.pattern-stil`. The open gap is in slice 1:
+compaction still reads the run's `Pattern` seed record through `MergeCandidate`,
+and `build_pattern_ir` still records one fault per pattern even though
+`Pattern::covers` now names several.
+
+## 2. Slice 1 — Pattern IR frames, STIL, and the compact seed seam (4.5 ew)
+
+**Status.** The IR types, `build_pattern_ir`, the STIL writer and the manifest
+STIL fields are in the tree from `b028478` and `a4ec6c0`. This slice closes the
+annotations gap, moves the seed seam, and pins both with tests.
+
+**What lands.**
+
+- The IR carries ADR-010's six parts: signal map, timing sets, cycles
+  (drive/expected/compare/mask/high-Z), frames converted from WP-104's
+  `ScanFrame` list (load, capture, unload with padding as X and mask set),
+  expected values with per-cycle masks, and annotations.
+- Annotations stop being single-fault: `detects` and `coverage` come from
+  `Pattern::covers` using the collapsed fault list, not only the representative
+  fault.
+- `compact.h`'s `MergeCandidate` reads its fixed input and PPI seeds from the
+  frame view instead of the run's `Pattern` seed lists; the merge and absorb
+  algorithms do not change.
+- The STIL writer stays thin over the IR, the manifest records the STIL path,
+  hash and count, and `patterns.json`, the manifest schema and the IR JSON schema
+  stay unchanged.
+
+**Why first.** The IR and STIL are the base for every downstream consumer, and
+the compaction seam is the existing consumer already waiting for frames.
+
+**Tests.** `stil_test` pins the build, seeded load frame, hash, validation and
+frame/mask cases; `cli.pattern-stil` pins the masked export and manifest fields;
+`compact_test`, `cli.compact-static` and `cli.compact-dynamic` keep their merge
+and absorb decisions; `cli.threads` keeps 1-vs-4 patterns byte-identical.
+
+**Risk.** The seed swap can change a merge or absorb decision if the frame view
+orders or masks bits differently from the run record. Any move in the compact
+tests or the c432/c499 counts is a conversion bug, not a re-baseline.
+
+## 3. Slice 2 — STIL/SPF reader and round-trip equality (3 ew)
+
+**Status.** The reader, `read_stil` command and round-trip cases are in the tree
+from `b028478` and `a58d534`. This slice owns the round-trip pin and any gap
+found, including merged patterns with several covered faults.
+
+**What lands.** The reader accepts the writer's STIL 1.1 subset and a
+pattern-less SPF file through the same grammar, reports `stil` or `spf`, skips
+unknown top-level blocks, and refuses a malformed known block with a line and
+column error. A parsed IR is structurally equal to the written IR and carries
+the same canonical hash. `read_stil <input> <ir.json>` prints the summary and
+hash and writes `gmax-pattern-ir-1`.
+
+**Why second.** The writer's subset is a contract only once a reader restores
+it and structural equality passes.
+
+**Tests.** `stil_test` covers round trip, capture identity, hash/equality,
+SPF detection, malformed input and plain STIL; `cli.pattern-stil` covers the
+exported file, the SPF file and the malformed exit path; other report and
+coverage tests stay untouched.
+
+**Risk.** Local round-trip equality does not prove vendor STIL acceptance; the
+vendor-simulator run stays the P1 acceptance activity.
+
+## 4. Slice 3 — Fuzz targets and seed corpora (2 ew)
+
+**Status.** The targets, corpora and seed smoke test are in the tree from
+`b028478`. This slice owns the corpus coverage and the clang job.
+
+**What lands.** One libFuzzer target per text reader — Yosys JSON, Liberty and
+STIL/SPF — built with `-DGMAX_BUILD_FUZZERS=ON` and clang. A compiler-independent
+seed smoke test runs every corpus through its reader in the default `ctest`
+matrix. Each corpus has at least one valid seed and one malformed seed; bad
+input returns a clean error, never a crash or an empty error.
+
+**Why third.** The readers are the attack surface that does not block the
+format; the smoke test keeps the corpora alive on every compiler.
+
+**Tests.** `fuzz.seeds` in the default matrix; `fuzz.stil`, `fuzz.liberty` and
+`fuzz.yosys` registered when `GMAX_BUILD_FUZZERS=ON`; existing parser tests stay
+green.
+
+**Risk.** The libFuzzer targets build only with clang, so a fuzz-only regression
+waits for the clang job; the seed smoke test is therefore mandatory in the
+default matrix.
+
+## 5. Slice 4 — Close-out and as-built record (1.5 ew)
+
+**What lands.** A close-out pass verifies the six IR parts, the compaction seam,
+the STIL gate and the absence of a schema or `.dfdb` change. If any artifact hash
+moved, the slice carries the gate pack re-pin and names it. The sketch is
+promoted to a design note with an as-built section or superseded by one; each
+slice records its commit and any deviation from this sketch. A plan revision is
+raised only if the package's scope or deliverables change (none is expected).
+
+**Tests.** Full `ctest`, `check-format.sh` and `check-doc-drift.py`; the
+existing coverage pins (c432 479/5, c499 574/574) stay green.
+
+## 6. Sequence at a glance
+
+| Slice | Files | Behaviour visible | Tests | ew | Base in tree |
+|---|---|---|---|---|---|
+| 1 | `ir.{h,cpp}`, `ir_build.{h,cpp}`, `stil.{h,cpp}`, `compact.h`, `commands.cpp` | IR frames and annotations, `patterns.stil`, seed seam | `stil_test`, `cli.pattern-stil`, compact tests | 4.5 | draft; seam and multi-fault annotations open |
+| 2 | `stil.{h,cpp}`, `commands.cpp` (`read_stil`) | STIL/SPF reader and round trip | `stil_test`, `cli.pattern-stil` | 3 | reader and round-trip pin present |
+| 3 | `tests/fuzz/*` | fuzz targets and corpora | `fuzz.seeds`, clang fuzz tests | 2 | present |
+| 4 | `docs/specs`, `docs/gates/G0-gate-pack.md` | as-built record, re-pin if needed | full matrix | 1.5 | — |
+
+Cumulative effort is the plan's 11 ew; the split is indicative.
+
+## 7. What is deliberately outside these slices
+
+- **Replay and detection match (WP-107).** The IR records the seed values and
+  frames replay needs; WP-107 consumes them and compares recorded against
+  replayed detections.
+- **Further writers (WP-211, WP-215).** The vendor ATE writer and the WGL writer
+  read the same IR; neither adds IR semantics here.
+- **A real physical pin map.** The IR carries `logical-1`; a library or board pin
+  map is a later input change.
+- **Transition and multi-timeframe frames (WP-301), compression and mask
+  accounting (WP-202, WP-203, WP-209).** These are other packages; the IR
+  records the single-capture frame sequence and the mask it is given.
+- **A new report schema, `.dfdb` change or STIL beyond the validated 1.1
+  subset.** Vendor extensions stay behind a flag; no vendor acceptance is
+  claimed locally.
+
+## 8. Definition of done for WP-106
+
+The IR carries architecture 12.1's six parts with frames built from WP-104's
+`ScanFrame`; annotations name every `covers` fault of a pattern; compaction reads
+its seeds through the `compact.h` seam with identical merge and absorb results;
+the STIL 1.1 writer and STIL/SPF reader round-trip with structural equality and
+matching canonical hash; the Yosys, Liberty and STIL readers have fuzz targets
+and seed corpora, with the seed smoke test in the default matrix;
+`check-format.sh`, `check-doc-drift.py` and the full `ctest` matrix are green;
+artifact moves carry their G0 gate pack re-pin; and this sketch is promoted to a
+design note with an as-built record or superseded by one.
+
+## References
+
+- `dft-atpg-implementation-plan.md`, WP-106, WP-107, WP-204, WP-211, WP-215,
+  G1.5, G1.6, sections 5 and 9.2
+- `dft-atpg-platform-architecture-grx930-g100.md`, sections 12.1–12.5, 14.4,
+  17.1
+- `docs/adr/ADR-010-pattern-ir.md`, `ADR-011-deterministic-threading.md`,
+  `ADR-013-multi-clock-capture.md`
+- `docs/specs/WP-104-scan-frame-model.md`, sections 3, 4, 10 and 11.2
+- `docs/specs/WP-105-compaction-v1.md`, sections 1.1 and 9
+- `src/core/pattern/pattern.h`, `compact.h`, `ir.h`, `ir_build.h`, `stil.h`
+- `src/core/dft/scan_frame.h`, `src/shell/commands.cpp`, `tests/fuzz/CMakeLists.txt`
