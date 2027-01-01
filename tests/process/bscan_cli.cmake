@@ -181,7 +181,58 @@ file(READ "${WORK_DIR}/verify.json" verify)
 check_contains("${verify}" "\"schema\":\"gmax-bscan-verify-1\"" "verification schema")
 check_contains("${verify}" "\"ok\":true" "verification ok")
 
-# 7. Usage and input errors.
+# 7. insert_bscan_netlist writes the inserted design, report and BSR map.
+execute_process(
+    COMMAND "${GMAX_BINARY}" insert_bscan_netlist "${WORK_DIR}/design.dfdb"
+            "${WORK_DIR}/package.json" "${WORK_DIR}/inserted.dfdb"
+            "${WORK_DIR}/insert-report.json" --bsr "${WORK_DIR}/insert-bsr.json"
+    RESULT_VARIABLE result
+    OUTPUT_VARIABLE out
+    ERROR_VARIABLE err)
+expect_exit("${result}" 0 "insert_bscan_netlist" "${err}" "${out}")
+check_contains("${out}" "boundary cells: 6" "insert_bscan_netlist cell count")
+check_contains("${out}" "design: ${WORK_DIR}/inserted.dfdb" "insert_bscan_netlist design line")
+if(NOT EXISTS "${WORK_DIR}/inserted.dfdb")
+    message(FATAL_ERROR "insert_bscan_netlist wrote no output design")
+endif()
+file(READ "${WORK_DIR}/insert-report.json" insert_report)
+check_contains("${insert_report}" "\"schema\":\"gmax-bscan-insert-1\"" "insert report schema")
+check_contains("${insert_report}" "\"ok\":true" "insert report ok")
+check_contains("${insert_report}" "\"boundary_length\":6" "insert report boundary length")
+check_contains("${insert_report}" "\"gate\":\"bcell_a\"" "insert report cell gate")
+file(READ "${WORK_DIR}/insert-bsr.json" insert_bsr)
+check_contains("${insert_bsr}" "\"boundary_length\":6" "insert BSR map length")
+
+# 8. insert_bscan_netlist never overwrites its input and refuses an occupied design.
+execute_process(
+    COMMAND "${GMAX_BINARY}" insert_bscan_netlist "${WORK_DIR}/design.dfdb"
+            "${WORK_DIR}/package.json" "${WORK_DIR}/design.dfdb"
+            "${WORK_DIR}/refused-report.json"
+    RESULT_VARIABLE result
+    OUTPUT_VARIABLE out
+    ERROR_VARIABLE err)
+expect_exit("${result}" 1 "insert_bscan_netlist overwrite" "${err}" "${out}")
+execute_process(
+    COMMAND "${GMAX_BINARY}" insert_bscan_netlist "${WORK_DIR}/inserted.dfdb"
+            "${WORK_DIR}/package.json" "${WORK_DIR}/inserted2.dfdb"
+            "${WORK_DIR}/insert2-report.json"
+    RESULT_VARIABLE result
+    OUTPUT_VARIABLE out
+    ERROR_VARIABLE err)
+expect_exit("${result}" 2 "insert_bscan_netlist occupied" "${err}" "${out}")
+if(EXISTS "${WORK_DIR}/inserted2.dfdb")
+    message(FATAL_ERROR "a refused insertion wrote an output design")
+endif()
+execute_process(
+    COMMAND "${GMAX_BINARY}" insert_bscan_netlist "${WORK_DIR}/design.dfdb"
+            "${WORK_DIR}/missing-package.json" "${WORK_DIR}/missing.dfdb"
+            "${WORK_DIR}/missing-report.json"
+    RESULT_VARIABLE result
+    OUTPUT_VARIABLE out
+    ERROR_VARIABLE err)
+expect_exit("${result}" 2 "insert_bscan_netlist missing package" "${err}" "${out}")
+
+# 9. Usage and input errors.
 execute_process(
     COMMAND "${GMAX_BINARY}" write_bsdl "${WORK_DIR}/design.dfdb"
             "${WORK_DIR}/package.json" "${WORK_DIR}/bad.bsdl" --ir-length 2

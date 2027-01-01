@@ -390,6 +390,8 @@ class PodemSearch {
         case db::GateType::Not:
         case db::GateType::Po:
             return fanin_count(gate) == 1 ? PropagationStatus::Success : PropagationStatus::Blocked;
+        case db::GateType::BoundaryCell:
+            return fanin_count(gate) >= 1 ? PropagationStatus::Success : PropagationStatus::Blocked;
         case db::GateType::Mux2: {
             if (fanin_count(gate) != 3) {
                 return PropagationStatus::Blocked;
@@ -601,6 +603,11 @@ class PodemSearch {
         case db::GateType::Buf:
         case db::GateType::Po:
             if (count != 1) {
+                return Backtrace{BacktraceStatus::Conflict, db::kInvalidId, Logic5::X};
+            }
+            return backtrace(fanin(gate, 0), desired, false);
+        case db::GateType::BoundaryCell:
+            if (count < 1) {
                 return Backtrace{BacktraceStatus::Conflict, db::kInvalidId, Logic5::X};
             }
             return backtrace(fanin(gate, 0), desired, false);

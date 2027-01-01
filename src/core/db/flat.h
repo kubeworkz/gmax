@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "core/db/design.h"
 #include "core/db/ids.h"
 #include "core/db/string_table.h"
 
@@ -50,6 +51,10 @@ struct FlatNetlist {
     std::vector<SourceId> source_loc;
 
     std::vector<SourceLocation> source_table;
+
+    // WP-501: the inserted boundary-scan cells in BSR order (empty when the
+    // design has no boundary cells). A view of DesignDb::boundary().cells.
+    std::vector<BoundaryCellRecord> boundary_cells;
 
     std::uint32_t gate_count() const { return static_cast<std::uint32_t>(type.size()); }
     std::uint32_t net_count() const { return static_cast<std::uint32_t>(driver.size()); }

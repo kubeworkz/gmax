@@ -13,6 +13,7 @@ add_library(gmax_core STATIC
   bscan/bsdl.cpp
   bscan/cells.cpp
   bscan/drc.cpp
+  bscan/insert.cpp
   bscan/tap.cpp
   bscan/vectors.cpp
   bscan/verify.cpp

@@ -24,7 +24,7 @@ The implementation is **one C++20 command-line tool**, not a collection of unrel
 | Scan DRC | `gmax run_drc` | Runs the DFT001–DFT020 rule set over a design and optional scan map and writes a JSON report, with waivers checked at load. |
 | Pattern IR and STIL | `gmax read_stil`, `run_atpg` | `run_atpg` can write STIL 1.1; `read_stil` reads STIL 1.1 or SPF back into the canonical pattern IR. |
 | SRAM BIST | `gmax run_bist`, `gmax write_collar` | Runs a March sequence over the built-in memory model and writes BIST controller and collar wrapper RTL. |
-| Boundary scan | `gmax insert_bsr`, `write_bsdl`, `write_bscan_vectors`, `run_bscan_drc`, `verify_bscan` | Partial implementation on fixtures: builds the IEEE 1149.1 BSR map from a package map, writes and validates BSDL, generates EXTEST/SAMPLE/PRELOAD STIL and WGL vectors against a board model, runs boundary-scan DRC with waivers and verifies the TAP, BSDL, vectors and injected board faults. WP-501 netlist insertion and the G5.1 bypass equivalence proof are not done. |
+| Boundary scan | `gmax insert_bsr`, `insert_bscan_netlist`, `write_bsdl`, `write_bscan_vectors`, `run_bscan_drc`, `verify_bscan` | Partial implementation on fixtures: builds the IEEE 1149.1 BSR map from a package map, inserts WP-501 boundary cells into a design database (BoundaryCell gates, additive `.dfdb` minor 1.8 boundary section), writes and validates BSDL, generates EXTEST/SAMPLE/PRELOAD STIL and WGL vectors against a board model, runs boundary-scan DRC with waivers and verifies the TAP, BSDL, vectors and injected board faults. TAP netlist insertion and the G5.1 bypass equivalence proof are not done. |
 
 ### Planned next
 

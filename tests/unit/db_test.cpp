@@ -437,7 +437,7 @@ int main() {
     };
 
     std::vector<std::uint8_t> newer = good;
-    newer[6] = 8;  // minor version, one past what this build reads (1.7)
+    newer[6] = 9;  // minor version, one past what this build reads (1.8)
     expect(load_error(newer) == Error::NewerSchema, "a newer minor is refused, not guessed");
 
     std::vector<std::uint8_t> foreign = good;

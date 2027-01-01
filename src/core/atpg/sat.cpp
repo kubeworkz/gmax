@@ -622,6 +622,8 @@ class FaultMiter {
         case db::GateType::Buf:
         case db::GateType::Po:
             return fanins.size() == 1 && add_equal(out, fanins[0]);
+        case db::GateType::BoundaryCell:
+            return !fanins.empty() && add_equal(out, fanins[0]);
         case db::GateType::Mux2:
             return fanins.size() == 3 && add_mux(out, fanins[0], fanins[1], fanins[2]);
         case db::GateType::Tie0:

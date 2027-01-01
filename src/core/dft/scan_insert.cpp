@@ -292,7 +292,8 @@ bool is_combinational(const db::GateType type) {
     return type == db::GateType::And2 || type == db::GateType::Or2 || type == db::GateType::Nand2 ||
            type == db::GateType::Nor2 || type == db::GateType::Xor2 ||
            type == db::GateType::Xnor2 || type == db::GateType::Not || type == db::GateType::Buf ||
-           type == db::GateType::Mux2 || type == db::GateType::Tie0 || type == db::GateType::Tie1;
+           type == db::GateType::Mux2 || type == db::GateType::Tie0 || type == db::GateType::Tie1 ||
+           type == db::GateType::BoundaryCell;
 }
 
 }  // namespace
@@ -1145,6 +1146,7 @@ std::string scan_netlist_verilog(const InsertResult& result) {
             expression = gate.fanins.empty() ? "1'b0" : "~" + gate.fanins[0];
             break;
         case db::GateType::Buf:
+        case db::GateType::BoundaryCell:
             expression = gate.fanins.empty() ? "1'b0" : gate.fanins[0];
             break;
         case db::GateType::Mux2:

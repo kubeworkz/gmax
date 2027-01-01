@@ -2,6 +2,7 @@
 
 #include <charconv>
 #include <cstdint>
+#include <filesystem>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -11,6 +12,7 @@
 #include "core/bscan/bsdl.h"
 #include "core/bscan/cells.h"
 #include "core/bscan/drc.h"
+#include "core/bscan/insert.h"
 #include "core/bscan/tap.h"
 #include "core/bscan/vectors.h"
 #include "core/bscan/verify.h"
@@ -177,6 +179,81 @@ ExitCode insert_bsr_handler(const Invocation& invocation, std::ostream& out, std
     out << "package: " << result.bsr.package << '\n';
     out << "boundary cells: " << result.bsr.cells.size() << '\n';
     out << "boundary hash: " << report::hex32(bscan::bsr_hash(result.bsr)) << '\n';
+    out << "report: " << report_path << '\n';
+    return ExitCode::Success;
+}
+
+bool same_path(const std::string& left, const std::string& right) {
+    if (left == right) {
+        return true;
+    }
+    std::error_code error;
+    return std::filesystem::exists(left, error) && std::filesystem::exists(right, error) &&
+           std::filesystem::equivalent(left, right, error) && !error;
+}
+
+// WP-501: insert boundary-scan cells into the design database and write the
+// inserted .dfdb, the BSR map and the insertion report. The input design is
+// never overwritten.
+ExitCode insert_bscan_netlist_handler(const Invocation& invocation, std::ostream& out,
+                                      std::ostream& err) {
+    const std::string& design_path = invocation.positionals[0];
+    const std::string& package_path = invocation.positionals[1];
+    const std::string& output_path = invocation.positionals[2];
+    const std::string& report_path = invocation.positionals[3];
+    const OptionValue* bsr_option = find_option(invocation, "bsr");
+    if (same_path(design_path, output_path) || same_path(design_path, report_path) ||
+        (bsr_option != nullptr && same_path(design_path, bsr_option->value))) {
+        err << "gmax: insert_bscan_netlist never overwrites its input design\n";
+        return ExitCode::Usage;
+    }
+    db::DesignDb database;
+    if (!load_design(design_path, database, err)) {
+        return ExitCode::Design;
+    }
+    bscan::PackageMap package;
+    if (!load_package(package_path, package, err)) {
+        return ExitCode::Design;
+    }
+    bscan::BsrInsertOptions options;
+    std::string error;
+    if (!parse_tap_options(invocation, options.tap, error)) {
+        err << "gmax: " << error << '\n';
+        return ExitCode::Usage;
+    }
+    const bscan::NetlistInsertResult result = bscan::insert_bsr_netlist(database, package, options);
+    if (!result.ok) {
+        for (const std::string& message : result.errors) {
+            err << "gmax: " << message << '\n';
+        }
+        return ExitCode::Design;
+    }
+    const db::Status saved = result.database.save(output_path);
+    if (!saved.ok()) {
+        err << "gmax: cannot write design '" << output_path << "': " << saved.message() << '\n';
+        return ExitCode::Design;
+    }
+    const db::Status report_written =
+        report::write_text(report_path, bscan::insert_report_json(result, package));
+    if (!report_written.ok()) {
+        err << "gmax: cannot write insertion report '" << report_path
+            << "': " << report_written.message() << '\n';
+        return ExitCode::Design;
+    }
+    if (bsr_option != nullptr) {
+        const db::Status map_written =
+            report::write_text(bsr_option->value, bscan::bsr_json(result.bsr));
+        if (!map_written.ok()) {
+            err << "gmax: cannot write BSR map '" << bsr_option->value
+                << "': " << map_written.message() << '\n';
+            return ExitCode::Design;
+        }
+        out << "bsr: " << bsr_option->value << '\n';
+    }
+    out << "package: " << package.package << '\n';
+    out << "boundary cells: " << result.cells << '\n';
+    out << "boundary hash: " << report::hex32(result.bsr_hash) << '\n';
+    out << "design: " << output_path << '\n';
     out << "report: " << report_path << '\n';
     return ExitCode::Success;
 }
@@ -455,6 +532,26 @@ bool register_bscan_commands(Cli& cli, std::string& error) {
         {"bsr", "bsr.json", "output BSR map JSON"},
     };
     if (!cli.add_command(std::move(insert_spec), insert_bsr_handler, error)) {
+        return false;
+    }
+
+    CommandSpec netlist_spec;
+    netlist_spec.name = "insert_bscan_netlist";
+    netlist_spec.summary =
+        "insert IEEE 1149.1 boundary-scan cells into a design database and write the BSR ";
+    netlist_spec.positionals = {
+        {"design", "input .dfdb database", true},
+        {"package", "package/pad map JSON", true},
+        {"output-design", "output boundary-inserted .dfdb database", true},
+        {"report", "output insertion report JSON", true},
+    };
+    netlist_spec.options = {
+        {"bsr", "map.json", "output BSR map JSON"},
+        {"ir-length", "N", "instruction register length, 4..31 (default 4)"},
+        {"idcode", "HEX", "32-bit IDCODE value (default 1b9362cf)"},
+        {"instructions", "LIST", "optional instructions: intest, clamp, highz or none"},
+    };
+    if (!cli.add_command(std::move(netlist_spec), insert_bscan_netlist_handler, error)) {
         return false;
     }
 

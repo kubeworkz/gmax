@@ -205,6 +205,10 @@ Logic4 eval_gate(const db::GateType type, const std::span<const Logic4> fanins) 
     case db::GateType::Buf:
     case db::GateType::Po:
         return fanins.size() == 1 ? logic4_normalized(fanins[0]) : Logic4::X;
+    case db::GateType::BoundaryCell:
+        // Functional bypass: the first fanin is the data pin; the remaining
+        // fanins are the test-mode controls.
+        return fanins.empty() ? Logic4::X : logic4_normalized(fanins[0]);
     case db::GateType::Mux2:
         return fanins.size() == 3 ? mux_scalar(fanins[0], fanins[1], fanins[2]) : Logic4::X;
     case db::GateType::Tie0:
@@ -241,6 +245,8 @@ LogicWord eval_gate(const db::GateType type, const std::span<const LogicWord> fa
     case db::GateType::Buf:
     case db::GateType::Po:
         return fanins.size() == 1 ? canonical(fanins[0]) : LogicWord{};
+    case db::GateType::BoundaryCell:
+        return fanins.empty() ? LogicWord{} : canonical(fanins[0]);
     case db::GateType::Mux2:
         return fanins.size() == 3 ? word_mux(fanins[0], fanins[1], fanins[2]) : LogicWord{};
     case db::GateType::Tie0:

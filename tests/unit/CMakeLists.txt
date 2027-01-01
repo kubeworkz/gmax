@@ -374,3 +374,10 @@ add_executable(bscan_fixture
 target_link_libraries(bscan_fixture PRIVATE gmax_core)
 gmax_set_warnings(bscan_fixture)
 gmax_set_sanitizers(bscan_fixture)
+
+add_executable(bscan_insert_test
+  bscan_insert_test.cpp)
+target_link_libraries(bscan_insert_test PRIVATE gmax_core)
+gmax_set_warnings(bscan_insert_test)
+gmax_set_sanitizers(bscan_insert_test)
+add_test(NAME bscan_insert COMMAND bscan_insert_test)

@@ -43,12 +43,19 @@ class DesignDb {
     bool has_memories() const { return !memories_.empty(); }
     const MemoryMacro* find_memory(std::string_view name) const;
 
+    // WP-501: inserted boundary-scan cells and BSR metadata. A database without
+    // boundary cells keeps its previous `.dfdb` minor.
+    const BoundaryNetlist& boundary() const { return boundary_; }
+    BoundaryNetlist& boundary() { return boundary_; }
+    bool has_boundary_cells() const { return !boundary_.cells.empty(); }
+
   private:
     Design design_;
     FlatNetlist flat_;
     StringTable strings_;
     Constraints constraints_;
     std::vector<MemoryMacro> memories_;
+    BoundaryNetlist boundary_;
 };
 
 }  // namespace gmax::db

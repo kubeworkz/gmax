@@ -54,6 +54,13 @@ Status DesignDb::flatten() {
               [](const Instance& a, const Instance& b) { return a.path < b.path; });
     std::sort(memories_.begin(), memories_.end(),
               [](const MemoryMacro& a, const MemoryMacro& b) { return a.name < b.name; });
+    std::sort(boundary_.cells.begin(), boundary_.cells.end(),
+              [](const BoundaryCellRecord& a, const BoundaryCellRecord& b) {
+                  if (a.index != b.index) {
+                      return a.index < b.index;
+                  }
+                  return a.gate < b.gate;
+              });
     for (Module& module : design_.modules) {
         std::sort(module.gates.begin(), module.gates.end(),
                   [](const Gate& a, const Gate& b) { return a.name < b.name; });
@@ -300,13 +307,14 @@ Status DesignDb::flatten() {
                                                          std::to_string(gate_count - processed) +
                                                          " gate(s) cannot be ordered");
     }
+    flat_.boundary_cells = boundary_.cells;
     return Status{};
 }
 
 Status DesignDb::save(const std::string& path) const {
-    const std::vector<std::uint8_t> bytes =
-        dfdb::serialize(design_, flat_, strings_, constraints_.present ? &constraints_ : nullptr,
-                        memories_.empty() ? nullptr : &memories_);
+    const std::vector<std::uint8_t> bytes = dfdb::serialize(
+        design_, flat_, strings_, constraints_.present ? &constraints_ : nullptr,
+        memories_.empty() ? nullptr : &memories_, boundary_.cells.empty() ? nullptr : &boundary_);
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out) {
         return Status::failure(Error::IoError, "cannot open '" + path + "' for writing");
@@ -339,7 +347,7 @@ Status DesignDb::load(const std::string& path, DesignDb& out) {
         return Status::failure(Error::IoError, "cannot read '" + path + "'");
     }
     return dfdb::parse(bytes, out.design_, out.flat_, out.strings_, &out.constraints_,
-                       &out.memories_);
+                       &out.memories_, &out.boundary_);
 }
 
 }  // namespace gmax::db

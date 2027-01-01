@@ -70,6 +70,31 @@ struct Design {
     friend bool operator==(const Design&, const Design&) = default;
 };
 
+// WP-501: one inserted boundary-scan cell. `gate` names the BoundaryCell gate in
+// the top module; `index` is the BSR position (0 nearest TDO).
+struct BoundaryCellRecord {
+    std::uint32_t index = 0;
+    std::string gate;
+    std::string pin;
+    std::string port;
+    std::string direction;  // input, output or bidir
+    std::string cell_type;  // BC_1..BC_7
+    std::string control_port;
+    std::int32_t control_index = -1;
+    bool is_control = false;
+
+    friend bool operator==(const BoundaryCellRecord&, const BoundaryCellRecord&) = default;
+};
+
+// Inserted boundary register metadata stored with the design (`.dfdb` minor
+// 1.8 when cells are present). `package` is the package map name.
+struct BoundaryNetlist {
+    std::string package;
+    std::vector<BoundaryCellRecord> cells;
+
+    friend bool operator==(const BoundaryNetlist&, const BoundaryNetlist&) = default;
+};
+
 const Module* find_module(const Design& design, std::string_view name);
 
 }  // namespace gmax::db

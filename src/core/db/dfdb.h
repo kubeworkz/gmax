@@ -33,6 +33,9 @@ inline constexpr std::uint16_t kSchemaMajor = 1;
 inline constexpr std::uint16_t kSchemaMinor = 6;
 // Latest layout read by this build and written when memories are attached.
 inline constexpr std::uint16_t kSchemaMinorWithMemories = 7;
+// 1.8 (WP-501): the additive boundary-cell section, written only when the
+// design carries inserted boundary cells.
+inline constexpr std::uint16_t kSchemaMinorWithBoundaryCells = 8;
 // What a database without a constraints or memories section is written as
 // (ADR-012: "may continue to use the 1.3 container layout").
 inline constexpr std::uint16_t kSchemaMinorWithoutConstraints = 3;
@@ -60,6 +63,15 @@ std::vector<std::uint8_t> serialize(const Design& design, const FlatNetlist& fla
                                     const std::vector<MemoryMacro>* memories,
                                     std::uint16_t minor = kSchemaMinorWithMemories);
 
+// WP-501 overload: includes the boundary-cell section when `boundary` is
+// non-null and non-empty and writes minor 1.8 by default. A null or empty
+// boundary keeps the earlier layout and minor.
+std::vector<std::uint8_t> serialize(const Design& design, const FlatNetlist& flat,
+                                    const StringTable& strings, const Constraints* constraints,
+                                    const std::vector<MemoryMacro>* memories,
+                                    const BoundaryNetlist* boundary,
+                                    std::uint16_t minor = kSchemaMinorWithBoundaryCells);
+
 // Schema policy (ADR-004): the major version must match exactly; a file written
 // by a newer minor is refused rather than read as if it were this one; an older
 // minor is accepted, because minor changes are additive. When `constraints` is
@@ -67,6 +79,6 @@ std::vector<std::uint8_t> serialize(const Design& design, const FlatNetlist& fla
 // constraints section.
 Status parse(std::span<const std::uint8_t> bytes, Design& design, FlatNetlist& flat,
              StringTable& strings, Constraints* constraints = nullptr,
-             std::vector<MemoryMacro>* memories = nullptr);
+             std::vector<MemoryMacro>* memories = nullptr, BoundaryNetlist* boundary = nullptr);
 
 }  // namespace gmax::db::dfdb
