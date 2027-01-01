@@ -15,12 +15,19 @@
 
 namespace gmax::pattern {
 
-// WP-105 slice 2: one pattern plus the graded capture frame's pseudo-primary
-// inputs and the values the search assigned them. Today the record carries both
-// (`drive` for inputs, `ppi` for frame seeds), so the candidate wraps the record;
-// WP-106's frame lands here and replaces the seed source in one place.
+// WP-106: the graded capture frame's seed view, built from the scan frames and
+// the values the search assigned. `drive` is the cycle's primary-input plane;
+// `ppi` lists the seedable pseudo-primary inputs in capture-frame order. This is
+// the only seed source compaction reads; `Pattern` carries the report copies.
+struct FrameView {
+    std::vector<PatternDrive> drive;
+    std::vector<PatternPpi> ppi;
+};
+
+// One pattern plus the frame view its seeds and re-grade use.
 struct MergeCandidate {
     Pattern pattern;
+    FrameView frame;
 };
 
 // One detected fault the re-grade checks, keyed by its collapsed-fault id.
@@ -69,7 +76,7 @@ struct CompactResult {
 inline constexpr std::chrono::milliseconds kDefaultMergeCap{5000};
 
 CompactResult compact_patterns(const db::FlatNetlist& netlist, const db::StringTable& strings,
-                               const GradedFrame& frame, std::span<const Pattern> patterns,
+                               const GradedFrame& frame, std::span<const MergeCandidate> candidates,
                                std::span<const GradedFault> faults,
                                std::chrono::milliseconds time_cap = kDefaultMergeCap);
 
@@ -106,7 +113,7 @@ inline constexpr std::size_t kDefaultAbsorbObjectives = 32;
 inline constexpr std::chrono::milliseconds kDefaultAbsorbCap{5000};
 
 AbsorbResult absorb_patterns(const db::FlatNetlist& netlist, const db::StringTable& strings,
-                             const GradedFrame& frame, std::span<const Pattern> patterns,
+                             const GradedFrame& frame, std::span<const MergeCandidate> candidates,
                              std::span<const GradedFault> faults,
                              const atpg::PodemBudget& budget = {},
                              std::size_t objective_cap = kDefaultAbsorbObjectives,

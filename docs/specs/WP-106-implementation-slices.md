@@ -9,16 +9,18 @@
   the WP-104 design note's sections 3, 4 and 11.2, and the WP-105 design note's
   sections 1.1 and 9 are the design authority, with architecture sections
   12.1–12.5 and the plan's WP-106 row above them.
-- Checked against the code at `902cf85`.
+- Checked against the code at `b2c612c`; slice 1 implementation progress is
+  recorded in section 2.
 
 > The branch already carries the WP-106 draft merged from
 > `feat/wp-106-pattern-ir` as `fce6e53` (`b028478`, `a58d534`, `a4ec6c0`):
 > `src/core/pattern/ir.{h,cpp}`, `ir_build.{h,cpp}`, `stil.{h,cpp}`,
 > `read_stil`, the fuzz targets and corpora, `stil_test` and
 > `cli.pattern-stil`. This sketch starts from that base and says for each slice
-> what is already in the tree and what still closes the package. The open points
-> are the compaction seed seam and multi-fault annotations from `Pattern::covers`;
-> no slice is marked done here.
+> what is already in the tree and what still closes the package. Slice 1's two
+> open points — the compaction seed seam and multi-fault annotations from
+> `Pattern::covers` — are implemented in the tree (section 2). Slices 2–4 are
+> recorded at their base or open state; no slice is marked done here.
 
 ## 1. Ordering and ground rules
 
@@ -66,16 +68,28 @@ Three decisions this sketch takes:
 The merged branch already provides the IR types, frame conversion, canonical
 payload and hash, `build_pattern_ir`, the STIL writer and STIL/SPF reader, the
 `read_stil` command, the manifest STIL fields, the three fuzz targets with seed
-corpora, `stil_test` and `cli.pattern-stil`. The open gap is in slice 1:
-compaction still reads the run's `Pattern` seed record through `MergeCandidate`,
-and `build_pattern_ir` still records one fault per pattern even though
-`Pattern::covers` now names several.
+corpora, `stil_test` and `cli.pattern-stil`. The gap that remained in slice 1 —
+compaction reading the run's `Pattern` seed record through `MergeCandidate`, and
+`build_pattern_ir` recording one fault per pattern even though `Pattern::covers`
+now names several — is implemented as slice 1 progress: `MergeCandidate` carries
+its seed view through `FrameView`, and `build_pattern_ir` annotates every id in
+`Pattern::covers` against the collapsed fault list.
 
 ## 2. Slice 1 — Pattern IR frames, STIL, and the compact seed seam (4.5 ew)
 
 **Status.** The IR types, `build_pattern_ir`, the STIL writer and the manifest
-STIL fields are in the tree from `b028478` and `a4ec6c0`. This slice closes the
-annotations gap, moves the seed seam, and pins both with tests.
+STIL fields are in the tree from `b028478` and `a4ec6c0`.
+
+**Implementation progress (slice 1 commit).** `compact.h` adds `FrameView` and
+`MergeCandidate` carries it; `compact_patterns` and `absorb_patterns` take
+`MergeCandidate` spans and read seeds and writes through the frame view;
+`commands.cpp` builds the frame view from the last graded capture `ScanFrame`
+(ordered by capture-frame PPI list) and keeps `Pattern` fields synced as report
+outputs; `ir_build.{h,cpp}` takes the collapsed fault span and annotates every
+`Pattern::covers` id with its net name and stuck bit, with `coverage` equal to
+the annotation count. `compact_test` pins the frame-view seed seam and
+`stil_test` pins multi-fault annotations and round trip. Full `ctest` passed
+74/74 on these changes. Remaining: gate-pack hash check and slice close-out.
 
 **What lands.**
 
@@ -167,7 +181,7 @@ existing coverage pins (c432 479/5, c499 574/574) stay green.
 
 | Slice | Files | Behaviour visible | Tests | ew | Base in tree |
 |---|---|---|---|---|---|
-| 1 | `ir.{h,cpp}`, `ir_build.{h,cpp}`, `stil.{h,cpp}`, `compact.h`, `commands.cpp` | IR frames and annotations, `patterns.stil`, seed seam | `stil_test`, `cli.pattern-stil`, compact tests | 4.5 | draft; seam and multi-fault annotations open |
+| 1 | `ir.{h,cpp}`, `ir_build.{h,cpp}`, `stil.{h,cpp}`, `compact.h`, `commands.cpp` | IR frames and annotations, `patterns.stil`, seed seam | `stil_test`, `cli.pattern-stil`, compact tests | 4.5 | draft; seam and multi-fault annotations implemented |
 | 2 | `stil.{h,cpp}`, `commands.cpp` (`read_stil`) | STIL/SPF reader and round trip | `stil_test`, `cli.pattern-stil` | 3 | reader and round-trip pin present |
 | 3 | `tests/fuzz/*` | fuzz targets and corpora | `fuzz.seeds`, clang fuzz tests | 2 | present |
 | 4 | `docs/specs`, `docs/gates/G0-gate-pack.md` | as-built record, re-pin if needed | full matrix | 1.5 | — |

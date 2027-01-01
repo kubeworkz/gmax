@@ -1,5 +1,6 @@
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "core/db/db.h"
@@ -28,6 +29,7 @@ namespace gmax::pattern {
 // observation's capture mask.
 PatternIr build_pattern_ir(const db::DesignDb& database, const dft::CaptureProcedure& procedure,
                            const scan::ChainMap& chain_map,
-                           const std::vector<scan::ScanFrame>& frames, const PatternSet& set);
+                           const std::vector<scan::ScanFrame>& frames, const PatternSet& set,
+                           std::span<const sim::Fault> collapsed_faults);
 
 }  // namespace gmax::pattern

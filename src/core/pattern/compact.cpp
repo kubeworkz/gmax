@@ -88,14 +88,14 @@ std::vector<PatternPpi> merge_ppi(const std::vector<PatternPpi>& left,
 // Seeds the frame's values from a pattern's drive and PPI values. A known name
 // is written; an X stays X, which is the unseeded value.
 void seed_values(const db::FlatNetlist& netlist, const db::StringTable& strings,
-                 const Pattern& pattern, std::vector<sim::Logic4>& values) {
-    for (const PatternDrive& entry : pattern.drive) {
+                 const FrameView& frame, std::vector<sim::Logic4>& values) {
+    for (const PatternDrive& entry : frame.drive) {
         const NetId net = net_named(netlist, strings, entry.name);
         if (net != db::kInvalidId && sim::logic4_known(entry.value)) {
             values[net] = entry.value;
         }
     }
-    for (const PatternPpi& entry : pattern.ppi) {
+    for (const PatternPpi& entry : frame.ppi) {
         const NetId net = net_named(netlist, strings, entry.name);
         if (net != db::kInvalidId && sim::logic4_known(entry.value)) {
             values[net] = entry.value;
@@ -106,9 +106,9 @@ void seed_values(const db::FlatNetlist& netlist, const db::StringTable& strings,
 // The observation expected values come from a fresh good-machine simulation of
 // the pattern's frame; a masked observation and an unknown observation stay X.
 void recompute_observations(const db::FlatNetlist& netlist, const db::StringTable& strings,
-                            Pattern& pattern) {
+                            const FrameView& frame, Pattern& pattern) {
     std::vector<sim::Logic4> values(netlist.net_count(), sim::Logic4::X);
-    seed_values(netlist, strings, pattern, values);
+    seed_values(netlist, strings, frame, values);
     const db::Status evaluated = sim::evaluate(netlist, values);
     for (PatternObservation& observation : pattern.observations) {
         observation.expected = sim::Logic4::X;
@@ -149,15 +149,15 @@ bool compatible(const MergeCandidate& a, const MergeCandidate& b) {
     if (a.pattern.cycle != b.pattern.cycle || a.pattern.group != b.pattern.group) {
         return false;
     }
-    for (const PatternDrive& entry : a.pattern.drive) {
-        if (const sim::Logic4* other = value_named(b.pattern.drive, entry.name)) {
+    for (const PatternDrive& entry : a.frame.drive) {
+        if (const sim::Logic4* other = value_named(b.frame.drive, entry.name)) {
             if (conflict(entry.value, *other)) {
                 return false;
             }
         }
     }
-    for (const PatternPpi& entry : a.pattern.ppi) {
-        if (const sim::Logic4* other = value_named(b.pattern.ppi, entry.name)) {
+    for (const PatternPpi& entry : a.frame.ppi) {
+        if (const sim::Logic4* other = value_named(b.frame.ppi, entry.name)) {
             if (conflict(entry.value, *other)) {
                 return false;
             }
@@ -181,14 +181,16 @@ MergeCandidate merge(const db::FlatNetlist& netlist, const db::StringTable& stri
                         merged.covers.end());
     merged.cycle = lower.cycle;
     merged.group = lower.group;
-    merged.drive = merge_drive(a.pattern.drive, b.pattern.drive);
-    merged.ppi = merge_ppi(a.pattern.ppi, b.pattern.ppi);
+    out.frame.drive = merge_drive(a.frame.drive, b.frame.drive);
+    out.frame.ppi = merge_ppi(a.frame.ppi, b.frame.ppi);
+    merged.drive = out.frame.drive;
+    merged.ppi = out.frame.ppi;
 
     // The expected values come from a fresh good-machine simulation of the merged
     // frame: a merged drive changes every internal value. The observation layout,
     // names and mask cycles stay the frame's; a masked observation keeps X.
     merged.observations = lower.observations;
-    recompute_observations(netlist, strings, merged);
+    recompute_observations(netlist, strings, out.frame, merged);
     return out;
 }
 
@@ -202,7 +204,7 @@ std::vector<std::uint32_t> evaluate_pattern(const db::FlatNetlist& netlist,
         return detected;
     }
     std::vector<sim::Logic4> values(netlist.net_count(), sim::Logic4::X);
-    seed_values(netlist, strings, candidate.pattern, values);
+    seed_values(netlist, strings, candidate.frame, values);
     std::vector<sim::Fault> flat_faults;
     flat_faults.reserve(faults.size());
     for (const GradedFault& fault : faults) {
@@ -223,16 +225,13 @@ std::vector<std::uint32_t> evaluate_pattern(const db::FlatNetlist& netlist,
 }
 
 CompactResult compact_patterns(const db::FlatNetlist& netlist, const db::StringTable& strings,
-                               const GradedFrame& frame, const std::span<const Pattern> patterns,
+                               const GradedFrame& frame,
+                               const std::span<const MergeCandidate> candidates,
                                const std::span<const GradedFault> faults,
                                const std::chrono::milliseconds time_cap) {
     CompactResult result;
-    const std::size_t count = patterns.size();
-    std::vector<MergeCandidate> work;
-    work.reserve(count);
-    for (const Pattern& pattern : patterns) {
-        work.push_back(MergeCandidate{pattern});
-    }
+    const std::size_t count = candidates.size();
+    std::vector<MergeCandidate> work(candidates.begin(), candidates.end());
     std::vector<char> alive(count, 1);
     const auto start = std::chrono::steady_clock::now();
     bool stopped = false;
@@ -287,13 +286,11 @@ AbsorbOutcome absorb(const db::FlatNetlist& netlist, const db::StringTable& stri
                      const atpg::PodemBudget& budget) {
     AbsorbOutcome out;
     out.candidate = candidate;
-    const Pattern& pattern = candidate.pattern;
-
-    // The pattern's fixed values become hard constraints for the search, and the
-    // PPIs it names are the free sources it may still set.
+    // The frame view's fixed values become hard constraints for the search, and
+    // the PPIs it names are the free sources it may still set.
     std::vector<db::CaseAssignment> constraints;
     std::vector<NetId> ppi_nets;
-    for (const PatternPpi& entry : pattern.ppi) {
+    for (const PatternPpi& entry : candidate.frame.ppi) {
         const NetId net = net_named(netlist, strings, entry.name);
         if (net == db::kInvalidId) {
             continue;
@@ -303,7 +300,7 @@ AbsorbOutcome absorb(const db::FlatNetlist& netlist, const db::StringTable& stri
             constraints.push_back({net, entry.value == sim::Logic4::One});
         }
     }
-    for (const PatternDrive& entry : pattern.drive) {
+    for (const PatternDrive& entry : candidate.frame.drive) {
         const NetId net = net_named(netlist, strings, entry.name);
         if (net == db::kInvalidId || !sim::logic4_known(entry.value)) {
             continue;
@@ -346,18 +343,20 @@ AbsorbOutcome absorb(const db::FlatNetlist& netlist, const db::StringTable& stri
             }
         }
     };
-    fold(trial.pattern.drive);
-    fold(trial.pattern.ppi);
+    fold(trial.frame.drive);
+    fold(trial.frame.ppi);
     if (!agrees) {
         return out;
     }
 
     Pattern& absorbed = trial.pattern;
+    absorbed.drive = trial.frame.drive;
+    absorbed.ppi = trial.frame.ppi;
     absorbed.covers.push_back(objective.id);
     std::sort(absorbed.covers.begin(), absorbed.covers.end());
     absorbed.covers.erase(std::unique(absorbed.covers.begin(), absorbed.covers.end()),
                           absorbed.covers.end());
-    recompute_observations(netlist, strings, absorbed);
+    recompute_observations(netlist, strings, trial.frame, absorbed);
 
     std::vector<GradedFault> covered;
     for (const std::uint32_t id : absorbed.covers) {
@@ -381,16 +380,13 @@ AbsorbOutcome absorb(const db::FlatNetlist& netlist, const db::StringTable& stri
 }
 
 AbsorbResult absorb_patterns(const db::FlatNetlist& netlist, const db::StringTable& strings,
-                             const GradedFrame& frame, const std::span<const Pattern> patterns,
+                             const GradedFrame& frame,
+                             const std::span<const MergeCandidate> candidates,
                              const std::span<const GradedFault> faults,
                              const atpg::PodemBudget& budget, const std::size_t objective_cap,
                              const std::chrono::milliseconds time_cap) {
     AbsorbResult result;
-    std::vector<MergeCandidate> work;
-    work.reserve(patterns.size());
-    for (const Pattern& pattern : patterns) {
-        work.push_back(MergeCandidate{pattern});
-    }
+    std::vector<MergeCandidate> work(candidates.begin(), candidates.end());
 
     // Objective faults in fault-id order, independent of the order the caller's
     // span gives them.

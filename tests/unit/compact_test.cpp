@@ -94,6 +94,25 @@ pattern::MergeCandidate candidate(const db::DesignDb& database, const std::uint3
     item.drive = {{"a", a}, {"b", b}, {"c", c}};
     item.observations = {{"y1", sim::Logic4::X, pattern::kNoMaskCycle},
                          {"y2", sim::Logic4::X, pattern::kNoMaskCycle}};
+    out.frame.drive = item.drive;
+    out.frame.ppi = item.ppi;
+    return out;
+}
+
+pattern::MergeCandidate from_pattern(const pattern::Pattern& source) {
+    pattern::MergeCandidate out;
+    out.pattern = source;
+    out.frame.drive = source.drive;
+    out.frame.ppi = source.ppi;
+    return out;
+}
+
+std::vector<pattern::MergeCandidate> from_patterns(const std::vector<pattern::Pattern>& patterns) {
+    std::vector<pattern::MergeCandidate> out;
+    out.reserve(patterns.size());
+    for (const pattern::Pattern& source : patterns) {
+        out.push_back(from_pattern(source));
+    }
     return out;
 }
 
@@ -125,11 +144,11 @@ void test_compatibility() {
            "a different group is incompatible");
 
     pattern::MergeCandidate seed_a = one(sim::Logic4::X);
-    seed_a.pattern.ppi = {{"q", sim::Logic4::Zero}};
+    seed_a.frame.ppi = {{"q", sim::Logic4::Zero}};
     pattern::MergeCandidate seed_b = one(sim::Logic4::X);
-    seed_b.pattern.ppi = {{"q", sim::Logic4::One}};
+    seed_b.frame.ppi = {{"q", sim::Logic4::One}};
     expect(!pattern::compatible(seed_a, seed_b), "conflicting PPI values are incompatible");
-    seed_b.pattern.ppi[0].value = sim::Logic4::X;
+    seed_b.frame.ppi[0].value = sim::Logic4::X;
     expect(pattern::compatible(seed_a, seed_b), "X on a PPI agrees with a value");
 }
 
@@ -174,8 +193,9 @@ void test_refused_merge_keeps_originals() {
         candidate(database, 2, "n2", "n2", sim::Logic4::X, sim::Logic4::X, sim::Logic4::X, {2});
     expect(pattern::compatible(good, stale), "the refusal fixture pair is compatible");
     const std::vector<pattern::Pattern> originals = {good.pattern, stale.pattern};
+    const std::vector<pattern::MergeCandidate> candidates = from_patterns(originals);
     const pattern::CompactResult result =
-        pattern::compact_patterns(database.flat(), database.strings(), frame, originals, faults);
+        pattern::compact_patterns(database.flat(), database.strings(), frame, candidates, faults);
     expect(result.merged == 0 && result.refused == 1,
            "a merge whose re-grade loses a covered fault is refused");
     expect(result.patterns == originals, "both originals survive a refused merge");
@@ -239,6 +259,8 @@ pattern::MergeCandidate absorb_candidate(const db::DesignDb& database, const std
     item.observations = {{"y1", sim::Logic4::X, pattern::kNoMaskCycle},
                          {"y2", sim::Logic4::X, pattern::kNoMaskCycle},
                          {"y3", sim::Logic4::X, pattern::kNoMaskCycle}};
+    out.frame.drive = item.drive;
+    out.frame.ppi = item.ppi;
     return out;
 }
 
@@ -283,8 +305,10 @@ void test_absorb_caps_and_determinism() {
     // Per-pattern objective cap: one try on p0 absorbs only the first uncovered
     // objective (n2, id 1) and stops before y2 (id 3).
     const std::vector<pattern::Pattern> single = {p0.pattern};
-    const pattern::AbsorbResult capped = pattern::absorb_patterns(
-        database.flat(), database.strings(), frame, single, faults, atpg::PodemBudget{}, 1);
+    const std::vector<pattern::MergeCandidate> single_candidates = {p0};
+    const pattern::AbsorbResult capped =
+        pattern::absorb_patterns(database.flat(), database.strings(), frame, single_candidates,
+                                 faults, atpg::PodemBudget{}, 1);
     expect(capped.absorbed == 1, "the per-pattern objective cap stops the pass");
     expect(capped.patterns.size() == 1 &&
                capped.patterns[0].covers == std::vector<std::uint32_t>({0, 1}),
@@ -292,8 +316,8 @@ void test_absorb_caps_and_determinism() {
 
     // Wall-clock cap: a zero cap stops before the first attempt.
     const pattern::AbsorbResult timed =
-        pattern::absorb_patterns(database.flat(), database.strings(), frame, single, faults,
-                                 atpg::PodemBudget{}, 32, std::chrono::milliseconds{0});
+        pattern::absorb_patterns(database.flat(), database.strings(), frame, single_candidates,
+                                 faults, atpg::PodemBudget{}, 32, std::chrono::milliseconds{0});
     expect(timed.absorbed == 0, "the wall-clock cap stops the pass");
     expect(timed.patterns == single, "a stopped pass leaves the patterns unchanged");
 
@@ -305,10 +329,11 @@ void test_absorb_caps_and_determinism() {
         absorb_candidate(database, 2, "n3", sim::Logic4::Zero, sim::Logic4::One, {2}).pattern,
         absorb_candidate(database, 3, "y2", sim::Logic4::One, sim::Logic4::One, {3}).pattern,
     };
-    const pattern::AbsorbResult first =
-        pattern::absorb_patterns(database.flat(), database.strings(), frame, input, faults);
-    const pattern::AbsorbResult second =
-        pattern::absorb_patterns(database.flat(), database.strings(), frame, input, faults);
+    const std::vector<pattern::MergeCandidate> input_candidates = from_patterns(input);
+    const pattern::AbsorbResult first = pattern::absorb_patterns(
+        database.flat(), database.strings(), frame, input_candidates, faults);
+    const pattern::AbsorbResult second = pattern::absorb_patterns(
+        database.flat(), database.strings(), frame, input_candidates, faults);
     expect(first.absorbed == 2, "two objectives are absorbed into the first pattern");
     expect(first.patterns.size() == 2, "redundant patterns are dropped");
     expect(first.patterns.size() == 2 &&
@@ -334,10 +359,11 @@ void test_determinism() {
         candidate(database, 3, "y2", "y2", sim::Logic4::Zero, sim::Logic4::X, sim::Logic4::One, {3})
             .pattern,
     };
+    const std::vector<pattern::MergeCandidate> candidates = from_patterns(input);
     const pattern::CompactResult first =
-        pattern::compact_patterns(database.flat(), database.strings(), frame, input, faults);
+        pattern::compact_patterns(database.flat(), database.strings(), frame, candidates, faults);
     const pattern::CompactResult second =
-        pattern::compact_patterns(database.flat(), database.strings(), frame, input, faults);
+        pattern::compact_patterns(database.flat(), database.strings(), frame, candidates, faults);
     expect(first.merged == 2 && first.refused == 0, "two compatible pairs merge");
     expect(first.patterns.size() == 2, "four patterns become two");
     expect(first.patterns.size() == 2 &&

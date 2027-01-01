@@ -162,7 +162,8 @@ ScanFrame make_frame(const db::DesignDb& database, const Pattern& item,
 
 PatternIr build_pattern_ir(const db::DesignDb& database, const dft::CaptureProcedure& procedure,
                            const scan::ChainMap& chain_map,
-                           const std::vector<scan::ScanFrame>& frames, const PatternSet& set) {
+                           const std::vector<scan::ScanFrame>& frames, const PatternSet& set,
+                           const std::span<const sim::Fault> collapsed_faults) {
     PatternIr ir;
     ir.capture_hash = set.capture_hash;
     ir.masked_domains = set.masked_domains;
@@ -213,10 +214,24 @@ PatternIr build_pattern_ir(const db::DesignDb& database, const dft::CaptureProce
     for (const Pattern& source : set.patterns) {
         IrPattern item;
         item.id = source.id;
-        item.detects.push_back(
-            {source.fault_name,
-             static_cast<std::uint8_t>(source.fault.stuck == sim::StuckValue::One ? 1 : 0)});
-        item.coverage = 1;
+        // Annotations cover every fault the pattern proves, not only its
+        // representative; an uncompacted pattern has only its own id in covers.
+        const std::vector<std::uint32_t> covers =
+            source.covers.empty() ? std::vector<std::uint32_t>{source.id} : source.covers;
+        item.detects.reserve(covers.size());
+        for (const std::uint32_t id : covers) {
+            if (id < collapsed_faults.size()) {
+                const sim::Fault& fault = collapsed_faults[id];
+                item.detects.push_back(
+                    {net_name(database, fault.net),
+                     static_cast<std::uint8_t>(fault.stuck == sim::StuckValue::One ? 1 : 0)});
+            } else if (id == source.id) {
+                item.detects.push_back(
+                    {source.fault_name, static_cast<std::uint8_t>(
+                                            source.fault.stuck == sim::StuckValue::One ? 1 : 0)});
+            }
+        }
+        item.coverage = static_cast<std::uint32_t>(item.detects.size());
 
         std::string timing_set;
         if (source.cycle < procedure.cycles.size() &&

@@ -732,10 +732,12 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
     // `all_ppi_nets` is the mask-lifted list the masked re-grade uses.
     std::vector<db::NetId> ppi_nets;
     std::vector<db::NetId> all_ppi_nets;
+    const scan::ScanFrame* graded_capture_frame = nullptr;
     for (const scan::ScanFrame& frame : frames) {
         if (frame.phase != scan::FramePhase::Capture) {
             continue;
         }
+        graded_capture_frame = &frame;
         ppi_nets.clear();
         all_ppi_nets.clear();
         for (const scan::FramePpi& ppi : frame.ppis) {
@@ -959,8 +961,43 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
     for (std::size_t index = 0; index < grade_count; ++index) {
         graded_faults.push_back({static_cast<std::uint32_t>(index), faults.collapsed[index]});
     }
+    // WP-106 slice 1: build each candidate's seed view from the graded capture
+    // frame, not from the report record's seed lists. The drive plane is the
+    // cycle's primary-input vector; the load-frame bits follow the capture
+    // frame's PPI order, with the values the search assigned to each net.
+    const auto make_candidates = [&](const std::vector<pattern::Pattern>& patterns) {
+        std::vector<pattern::MergeCandidate> candidates;
+        candidates.reserve(patterns.size());
+        for (const pattern::Pattern& source : patterns) {
+            pattern::MergeCandidate candidate;
+            candidate.pattern = source;
+            candidate.frame.drive = source.drive;
+            if (graded_capture_frame == nullptr) {
+                candidate.frame.ppi = source.ppi;
+            } else {
+                for (const scan::FramePpi& ppi : graded_capture_frame->ppis) {
+                    if (ppi.seed == scan::PpiSeed::Unknown) {
+                        continue;
+                    }
+                    const std::string name = net_name(database, ppi.q_net);
+                    sim::Logic4 value = sim::Logic4::X;
+                    for (const pattern::PatternPpi& seed : source.ppi) {
+                        if (seed.name == name) {
+                            value = seed.value;
+                            break;
+                        }
+                    }
+                    candidate.frame.ppi.push_back({name, value});
+                }
+            }
+            candidates.push_back(std::move(candidate));
+        }
+        return candidates;
+    };
+    const std::vector<pattern::MergeCandidate> merge_candidates =
+        make_candidates(pattern_set.patterns);
     const pattern::CompactResult compacted = pattern::compact_patterns(
-        database.flat(), database.strings(), graded_frame, pattern_set.patterns, graded_faults);
+        database.flat(), database.strings(), graded_frame, merge_candidates, graded_faults);
     pattern_set.patterns = compacted.patterns;
 
     // WP-105 slice 3: the absorb pass runs after the merge, over the already
@@ -973,9 +1010,11 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
             detected_faults.push_back(graded_faults[index]);
         }
     }
+    const std::vector<pattern::MergeCandidate> absorb_candidates =
+        make_candidates(compacted.patterns);
     const pattern::AbsorbResult absorbed_pass =
         pattern::absorb_patterns(database.flat(), database.strings(), graded_frame,
-                                 compacted.patterns, detected_faults, budget);
+                                 absorb_candidates, detected_faults, budget);
     pattern_set.patterns = absorbed_pass.patterns;
 
     report::CoverageSummary summary;
@@ -1134,8 +1173,8 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
             // pattern IR and the STIL 1.1 writer. The IR consumes the frame sequence
             // the run graded, so the STIL file carries the scan structures, timing
             // sets, cycles and per-pattern frames beside the JSON report.
-            const pattern::PatternIr ir = pattern::build_pattern_ir(database, capture_procedure,
-                                                                    chain_map, frames, pattern_set);
+            const pattern::PatternIr ir = pattern::build_pattern_ir(
+                database, capture_procedure, chain_map, frames, pattern_set, faults.collapsed);
             std::string ir_error;
             if (!pattern::valid_ir(ir, ir_error)) {
                 err << "gmax: cannot write pattern STIL: " << ir_error << "\n";

@@ -89,7 +89,7 @@ db::DesignDb make_database() {
     return database;
 }
 
-pattern::PatternIr make_ir() {
+pattern::PatternIr make_ir(const bool multiple_detects = false) {
     const db::DesignDb database = make_database();
 
     scan::ChainMap map;
@@ -135,6 +135,8 @@ pattern::PatternIr make_ir() {
     item.id = 0;
     item.fault = sim::Fault{net_named(database, "n_b"), sim::StuckValue::Zero};
     item.fault_name = "n_b";
+    item.covers =
+        multiple_detects ? std::vector<std::uint32_t>{0, 1} : std::vector<std::uint32_t>{0};
     item.cycle = 1;
     item.group = 0;
     item.drive = {{"d", sim::Logic4::One}, {"clk_a", sim::Logic4::X}};
@@ -146,7 +148,26 @@ pattern::PatternIr make_ir() {
         }
     }
     set.patterns = {item};
-    return pattern::build_pattern_ir(database, procedure, map, frames, set);
+    const std::vector<sim::Fault> faults = {
+        item.fault, sim::Fault{net_named(database, "q_b"), sim::StuckValue::One}};
+    return pattern::build_pattern_ir(database, procedure, map, frames, set, faults);
+}
+
+void test_multiple_detects() {
+    const pattern::PatternIr ir = make_ir(true);
+    expect(ir.patterns.size() == 1, "the multi-fault IR has one pattern");
+    if (ir.patterns.size() != 1) {
+        return;
+    }
+    const pattern::IrPattern& item = ir.patterns[0];
+    expect(item.detects.size() == 2 && item.coverage == 2,
+           "annotations name every fault in covers and coverage counts them");
+    expect(item.detects.size() == 2 && item.detects[0].name == "n_b" &&
+               item.detects[0].stuck == 0 && item.detects[1].name == "q_b" &&
+               item.detects[1].stuck == 1,
+           "each covered fault keeps its net name and stuck value");
+    const pattern::StilReadResult read = pattern::read_stil(pattern::write_stil(ir));
+    expect(read.ok && read.ir == ir, "multiple annotations survive the STIL round trip");
 }
 
 void test_build() {
@@ -255,8 +276,10 @@ void test_seeded_load_frame() {
     item.ppi = {{"n_b", sim::Logic4::One}};
     item.observations = {{"q_b", sim::Logic4::One, pattern::kNoMaskCycle}};
     set.patterns = {item};
+    const std::vector<sim::Fault> faults = {item.fault};
 
-    const pattern::PatternIr ir = pattern::build_pattern_ir(database, procedure, map, frames, set);
+    const pattern::PatternIr ir =
+        pattern::build_pattern_ir(database, procedure, map, frames, set, faults);
     expect(!ir.patterns.empty() && !ir.patterns[0].frames.empty(), "the seeded IR has frames");
     if (!ir.patterns.empty() && !ir.patterns[0].frames.empty()) {
         const pattern::ScanFrame& load = ir.patterns[0].frames[0];
@@ -475,6 +498,7 @@ void test_plain_stil() {
 
 int main() {
     test_build();
+    test_multiple_detects();
     test_seeded_load_frame();
     test_round_trip();
     test_capture_identity_round_trip();
