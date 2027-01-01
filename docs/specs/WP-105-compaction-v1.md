@@ -1,18 +1,21 @@
-# WP-105 — Implementation slices
+# WP-105 — Compaction v1: pattern record, greedy merge, and dynamic absorb
 
-- Status: **DRAFT — sketch, no code. Revised after review; see section 5.**
+- Status: **Record — built on `feat/dft-atpg-combined` in slices 1–3
+  (`7590e7c`, `d0f9584`, `b49f406`).** Section 9 states what exists; this note
+  remains the design record for what each piece means.
 - Owner: ATPG.
 - Package: WP-105 *Compaction v1* (plan section 5, 9 ew, depends on WP-104).
-- Design: none written yet. Until one exists, the decisions in this sketch are
-  the design; the authority above them is architecture section 9.8, the WP-104
-  design note's section 11.1, and the plan's WP-105 row.
-- Checked against the code at `2c2a2a5`, the commit that merged WP-104 slice 4.
+- Design: this note, promoted from the review sketch; the authority above it is
+  architecture section 9.8, the WP-104 design note's section 11.1, and the
+  plan's WP-105 row at revision v0.14.
+- Written against the code at `2c2a2a5`, the commit that merged WP-104 slice 4,
+  and re-checked after implementation at `b49f406`.
 
-> This breaks WP-105 into three slices that each land green. It is a sketch
-> only: it changes no code and commits nothing. The review behind this revision
-> cut the provisional state list, the X-fill slice and the counts slice; section
-> 5 says what each cut was and where the work goes instead, and section 5.1
-> decides when the plan row that still names fill gets corrected.
+> This note began as the three-slice sketch and is now the design record. The
+> review behind the sketch cut the provisional state list, the X-fill slice and
+> the counts slice; section 5 says what each cut was and where the work goes
+> instead, and section 5.1 records the plan revision that moved the row. Section
+> 9 is the as-built record of the delivery.
 
 ## 1. Ordering and ground rules
 
@@ -288,10 +291,10 @@ reporting that turned out to be two fields.
 
 ### 5.1 The plan's WP-105 row
 
-The plan's WP-105 row names "X-fill for mergeability" and still will when this
-sketch is committed. The decision is made here so the deviation does not dangle:
-**the row stands until the package closes, and the close-out carries one plan
-revision that moves the clause to where fill actually belongs.**
+The plan's WP-105 row named "X-fill for mergeability" when this sketch was
+written. The decision was made here so the deviation does not dangle: **the row
+stood until the package closed, and the close-out carried one plan revision
+that moved the clause to where fill actually belongs.**
 
 - **No revision now.** The plan is a signed baseline, and its revision record
   logs what moved, not what a sketch expects to move — every row in section
@@ -302,11 +305,13 @@ revision that moves the clause to where fill actually belongs.**
   as written: under this design fill cannot raise the pattern count, so the
   deliverable as worded cannot be met by the behaviour it names, and leaving it
   is exactly the dangling deviation this section exists to prevent. At close-out,
-  plan revision v0.12 records WP-105's deliverables as "dynamic compaction
-  objectives, greedy static merge, re-grade after every merge or absorb", names
+  plan revision v0.14 recorded WP-105's deliverables as "dynamic compaction
+  objectives, greedy static merge, re-grade after every merge or absorb", named
   WP-207 and WP-202/WP-203 as where fill for count and compressibility lives,
   and says that no scope, package, gate, effort or capacity figure changed — the
-  clause moved, the programme's scope did not.
+  clause moved, the programme's scope did not. The sketch named v0.12, but v0.12
+  and v0.13 were taken by the readiness pointer and the TBD-08 restatement
+  before the package closed, so the revision landed as the next one.
 - **The 9 ew stands.** It is the package's estimate and estimates are not edited
   to match an outcome; delivering under it is recorded as evidence in the
   close-out and in the phase's capacity line, not as a rewrite of the plan's
@@ -356,11 +361,76 @@ detection set and `coverage.json` are identical to the tree before slice 2, for
 every fixture and for the ISCAS'85 designs; 1-vs-N threads is byte-identical
 including `patterns.json`; `check-format.sh`, `check-doc-drift.py` and the full
 `ctest` matrix are green at every slice; each slice that moved an artifact
-carries its gate pack re-pin; plan revision v0.12 is written as section 5.1
+carries its gate pack re-pin; plan revision v0.14 is written as section 5.1
 commits it to be, with the WP-105 deliverable line corrected and a pack note
 recording the new plan pin while the signed baseline pins stay as they are; and
 this sketch is promoted to a design note with an as-built section or superseded
 by one — the same pass WP-104's notes got.
+
+## 9. As built
+
+Slices 1–3 landed on `feat/dft-atpg-combined`: slice 1 in `7590e7c`, slice 2 in
+`d0f9584`, slice 3 in `b49f406`, with the slice 2 done note in `93b9238`. The
+rest of this section is the record of what exists, so a later reader can tell
+this design from the delivery.
+
+**Types.** `src/core/pattern/pattern.h` gains `covers` (ascending collapsed-fault
+ids, representative = lowest covered id) and the schemas are `gmax-patterns-2`
+and `gmax-run-manifest-5` with the manifest `patterns.frames` field.
+`src/core/pattern/compact.{h,cpp}` hold `MergeCandidate`, `GradedFault`,
+`GradedFrame`, `compatible` (same cycle and group, no known 0/1 conflict),
+`merge` (lower fault id as representative, sorted-union `covers`, merged drive
+and PPI, observations recomputed from a fresh good-machine simulation),
+`evaluate_pattern` (scalar simulation through the graded observation list),
+`compact_patterns` (greedy merge with re-grade, `merged`/`refused` counters,
+5000 ms wall-clock cap) and the slice 3 `absorb` / `absorb_patterns` (constrained
+`run_podem` search, folded values, whole-cover re-grade, `absorbed` counter,
+32-objective per-pattern cap and 5000 ms wall-clock cap, redundant-pattern drop).
+No engine entry point, schema field or `.dfdb` format was added.
+
+**Handler.** `run_atpg` records a pattern for every detected fault whether or
+not a mask is applied, prints `patterns:` and `frames:` on every run, runs merge
+then absorb once after the workers join, and prints `merged: X refused: Y` and
+`absorbed: Z`. STIL export stays gated on `mask_applied`. Merge and absorb are
+single-threaded post-passes over fault-id order, so the result cannot see worker
+completion order (ADR-011).
+
+**Tests.** `tests/unit/compact_test.cpp` pins the compatibility matrix, the
+re-grade refusal with both originals surviving, a merged pattern detecting
+exactly its covered set, absorb under fixed values, a refused objective, both
+caps, pruning and repeat determinism. `cli.compact-static` pins four patterns
+to two after merge; `cli.compact-dynamic` pins two conflicting patterns to one
+after absorb. `cli.pattern-unmasked`, `cli.capture-mask`, `cli.pattern-replay`,
+`cli.iscas85`, `cli.threads` and the rest of the matrix stay green.
+
+**Measured result.** Coverage did not move: c432 stays 479/5 and c499 574/574,
+with both coverage files byte-identical. On c432 the pattern count falls from 479
+to 128 after merge and to 85 after absorb (127 faults absorbed); on c499 from
+574 to 145 and to 120. The local c432 run took 22.3 s before absorb and 25.4 s
+after, and two runs wrote identical `patterns.json`; 1-vs-4 threads stayed
+byte-identical. Full `ctest` passed 74/74, `check-format.sh` was clean, and the
+G0 gate pack carries the slice 2 and slice 3 re-pins.
+
+**Decisions taken during delivery, including deviations from this sketch.**
+
+- **X stays X; no fill.** Under the X-neutral compatibility predicate fill cannot
+  unlock a merge, so the X-fill slice stayed cut; plan revision v0.14 moved the
+  clause to WP-207 and WP-202/WP-203.
+- **Merge refusal.** A sound X-neutral merge is monotone, so refusal does not
+  occur on real patterns; the refusal path is pinned by a hand-built stale-cover
+  candidate in `compact_test`. This deviation is recorded in the `d0f9584`
+  commit body.
+- **Absorb objective and pruning.** Slice 1 gives every detected fault a pattern,
+  so absorb treats a fault as an objective when no earlier surviving pattern
+  covers it and the current pattern does not cover it, then drops patterns whose
+  covers are fully covered by earlier surviving patterns. This is recorded in
+  the `b49f406` commit body.
+- **STIL and replay.** Pattern IR frames and replay seeding remain WP-106 and
+  WP-107; replay still reports `needs state seeding` for patterns that carry no
+  seed.
+- **Gate pack.** No coverage identity moved; the pattern and manifest hashes
+  moved with the schema, merge and absorb changes, and the signed baseline pins
+  and decision table stay as they were.
 
 ## References
 

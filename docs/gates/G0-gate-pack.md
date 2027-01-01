@@ -152,6 +152,17 @@ test hashes and the CI run identity below no longer describe it.
 > hashes moved. This note changes the pack's bytes, so the `cc37d579…` hash
 > above still identifies the pack at `3942c65` only.
 
+> **Note, 2027-01-01 — WP-105 close-out; plan revision v0.14 recorded.**
+> The sketch's close-out carried one plan revision for the WP-105 row: v0.14
+> corrects the deliverables to "dynamic compaction objectives, greedy static
+> merge, re-grade after every merge or absorb" and moves the X-fill clause to
+> WP-207 and WP-202/WP-203, as the sketch's section 5.1 committed. Plan v0.14
+> hashes to `sha256:ef3ab3b9a292a0a79f85f4ed4f1630f6658ed8490ccfe0f1ecb9f0adca5a6040`.
+> No scope, package, gate, effort or capacity figure changed, and no artifact
+> hash moved from the slice 3 pin. The signed baseline pins and decisions stay
+> as they are; the sketch itself is promoted to
+> `docs/specs/WP-105-compaction-v1.md` with an as-built section.
+
 ## 1. Gate criterion table
 
 | # | Criterion | Threshold | Status | Evidence | Hash / run |
@@ -196,7 +207,7 @@ signed v0.9 pin by design):
 | `docs/adr/ADR-009-sat-integration.md` | `9c15584c361586de8e9205421ea696ffd9281a741d52a640ce55e5c0d8437b9a` |
 | `docs/adr/ADR-010-pattern-ir.md` | `a97521ab3ac649f56538f6ccd69f0319af715fd9d9da0d40afd35fe5317f7938` |
 | `docs/adr/ADR-011-deterministic-threading.md` | `57e5549e2d4dea01f06de1351cef3b9211b5175f791ef78418860f22b8c940fc` |
-| `dft-atpg-implementation-plan.md` | `7862006e8ff8a3a54218a37c2f990e749cc8674da09ef9c74d1d83c746b06bef` (v0.9, the signed baseline; v0.11 is `142cf76c…`) |
+| `dft-atpg-implementation-plan.md` | `7862006e8ff8a3a54218a37c2f990e749cc8674da09ef9c74d1d83c746b06bef` (v0.9, the signed baseline; v0.14 is `ef3ab3b9…`) |
 
 Flow content identities (stable across checkout paths after the Yosys
 source-name normalization):
