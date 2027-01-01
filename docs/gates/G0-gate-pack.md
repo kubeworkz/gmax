@@ -199,6 +199,17 @@ test hashes and the CI run identity below no longer describe it.
 > the `ci.yml` source hash moved. This note changes the pack's bytes, so the
 > `cc37d579…` hash above still identifies the pack at `3942c65` only.
 
+> **Note, 2027-01-01 — required-check snapshot re-pin for the WP-106 slice 3 CI job.**
+> `docs/gates/G0-branch-protection.json` (`c5525d0c` → `abc0e0c5`) now lists
+> the `clang libFuzzer` job as an eleventh required context on `main`, with
+> `app_id` 15368 (GitHub Actions), so the branch-protection snapshot matches the
+> eleven-job `ci.yml` (`aec7a25c`). This supersedes the sentence in the note
+> above that called the new job "not yet a required context". The G0.4 row keeps
+> its signed ten-job snapshot and the decision, waivers, criterion table and
+> signatures are unchanged; only the snapshot hash moved. This note changes the
+> pack's bytes, so the `cc37d579…` hash above still identifies the pack at
+> `3942c65` only.
+
 ## 1. Gate criterion table
 
 | # | Criterion | Threshold | Status | Evidence | Hash / run |
@@ -224,7 +235,7 @@ signed v0.9 pin by design):
 | Path | SHA-256 |
 |---|---|
 | `.github/workflows/ci.yml` | `aec7a25c695c3c705af4348a6ca0396c45d9739701a6d8772193e8672b095d01` |
-| `docs/gates/G0-branch-protection.json` | `c5525d0cc59d8ad5c0450925f1cb377bf929035dd2e28eb162842c773afc6e8d` |
+| `docs/gates/G0-branch-protection.json` | `abc0e0c5cd0819bedfc86387a902c28c84fd04630db4fe253430671874102e0b` |
 | `tests/process/iscas85.cmake` | `8da980d51a5e1b306a0f705a990797db69fdc9f6ad495e57c4d83380baf98768` |
 | `tests/process/pattern_unmasked.cmake` | `a2923a0462e02801da1214b9d82fb0eaa82d4bd86e4b9063d897e662c8dac9e0` |
 | `tests/process/compact_static.cmake` | `af36d4b767aeb52b1ce7bf4fae9785ec3b3d27c46ded4328b695f022cb688b6b` |
