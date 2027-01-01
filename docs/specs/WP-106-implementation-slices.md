@@ -1,18 +1,21 @@
 # WP-106 — Implementation slices
 
-- Status: **DRAFT — planning sketch. The tree already carries a WP-106 draft
-  from the merged `feat/wp-106-pattern-ir` branch; see below.**
+- Status: **Done — WP-106 slices 1–4 recorded on `feat/dft-atpg-combined`;
+  the definition of done in section 8 is met (2027-01-01). Vendor STIL simulator
+  acceptance stays P1.**
 - Owner: FE (ATPG for the compaction seam).
 - Package: WP-106 *Pattern IR and STIL* (plan section 5, 11 ew, depends on
   WP-104).
-- Design: none promoted yet. Until one exists, `docs/adr/ADR-010-pattern-ir.md`,
-  the WP-104 design note's sections 3, 4 and 11.2, and the WP-105 design note's
-  sections 1.1 and 9 are the design authority, with architecture sections
-  12.1–12.5 and the plan's WP-106 row above them.
+- Design: this sketch, promoted in place to the WP-106 design record with the
+  as-built sections. `docs/adr/ADR-010-pattern-ir.md`, the WP-104 design note's
+  sections 3, 4 and 11.2, and the WP-105 design note's sections 1.1 and 9 stay
+  the design authority above it, with architecture sections 12.1–12.5 and the
+  plan's WP-106 row above them.
 - Checked against the code at `b2c612c`; slice 1 as-built verification is
   recorded in section 2 (`b111914`, gate-pack source re-pin `642e401`); slice 2
-  as-built verification is recorded in section 3; slice 3 as-built verification
-  is recorded in section 4.
+  as-built verification is recorded in section 3 (`c817666`); slice 3 as-built
+  verification is recorded in section 4 (`6b5602e`); slice 4 close-out is
+  recorded in section 5.
 
 > The branch already carries the WP-106 draft merged from
 > `feat/wp-106-pattern-ir` as `fce6e53` (`b028478`, `a58d534`, `a4ec6c0`):
@@ -22,7 +25,7 @@
 > what is already in the tree and what still closes the package. Slice 1's two
 > open points — the compaction seed seam and multi-fault annotations from
 > `Pattern::covers` — are implemented and verified in slice 1 (section 2), which
-> is marked done. Slices 2–4 are recorded at their base or open state.
+> is marked done. Slices 2–4 are also done and carry as-built sections.
 
 ## 1. Ordering and ground rules
 
@@ -252,12 +255,39 @@ default matrix.
 
 ## 5. Slice 4 — Close-out and as-built record (1.5 ew)
 
-**What lands.** A close-out pass verifies the six IR parts, the compaction seam,
-the STIL gate and the absence of a schema or `.dfdb` change. If any artifact hash
-moved, the slice carries the gate pack re-pin and names it. The sketch is
-promoted to a design note with an as-built section or superseded by one; each
-slice records its commit and any deviation from this sketch. A plan revision is
-raised only if the package's scope or deliverables change (none is expected).
+**Status: done — package close-out verified 2027-01-01.**
+
+**As-built verification.**
+
+- Definition of done (section 8): the IR carries the six IR parts with frames
+  built from WP-104's `ScanFrame`; annotations name every `Pattern::covers`
+  fault of a pattern; compaction reads its seeds through `MergeCandidate`'s
+  `FrameView` seam with identical merge and absorb results
+  (`cli.compact-static`, `cli.compact-dynamic`); the STIL 1.1 writer and
+  STIL/SPF reader round-trip with structural equality and matching canonical
+  hash; the Yosys, Liberty and STIL readers have fuzz targets and seed corpora,
+  with `fuzz.seeds` in the default matrix; `check-format.sh` is clean,
+  `check-doc-drift.py` passes 4/4, and the full `ctest` matrix passed 74/74 on
+  2027-01-01.
+- Gate pack hashes: all twenty pinned sources in `docs/gates/G0-gate-pack.md`
+  section 2 match the current tree; the plan row keeps its signed v0.9 pin by
+  design (v0.14 is recorded in the pack note). The full matrix re-run
+  re-produced all thirteen `reports/g0` artifacts byte-identically, so no
+  artifact hash moved: c432 85 patterns, c499 120 patterns, c432 coverage 479/5
+  and c499 574/574, `sat_smoke.json` unchanged. No gate pack re-pin was needed;
+  section 2 keeps its WP-106 slice 1 tree label (`642e401`).
+- Slices and commits: slice 1 `b111914` plus gate-pack source re-pin `642e401`;
+  slice 2 `c817666`; slice 3 `6b5602e`; slice 4 is the commit that carries this
+  record. Deviations from the sketch: none in scope; slice 2 added a
+  multi-pattern round-trip case and slice 3 tightened the seed smoke test, both
+  inside their recorded slices. No schema, `.dfdb` format or coverage pin
+  changed.
+- Promotion: this sketch is promoted in place to the WP-106 design record; no
+  separate design note was written. No plan revision is raised because the
+  package's scope and deliverables did not change.
+- Not verified here: the clang libFuzzer targets (this workspace has no clang
+  build) and vendor STIL simulator acceptance (P1). Both stay open as recorded
+  in sections 4 and 3.
 
 **Tests.** Full `ctest`, `check-format.sh` and `check-doc-drift.py`; the
 existing coverage pins (c432 479/5, c499 574/574) stay green.
@@ -269,7 +299,7 @@ existing coverage pins (c432 479/5, c499 574/574) stay green.
 | 1 | `ir.{h,cpp}`, `ir_build.{h,cpp}`, `stil.{h,cpp}`, `compact.h`, `commands.cpp` | IR frames and annotations, `patterns.stil`, seed seam | `stil_test`, `cli.pattern-stil`, compact tests | 4.5 | done; as-built in section 2 |
 | 2 | `stil.{h,cpp}`, `commands.cpp` (`read_stil`) | STIL/SPF reader and round trip | `stil_test`, `cli.pattern-stil` | 3 | done; as-built in section 3 |
 | 3 | `tests/fuzz/*` | fuzz targets and corpora | `fuzz.seeds`, clang fuzz tests | 2 | done; as-built in section 4 |
-| 4 | `docs/specs`, `docs/gates/G0-gate-pack.md` | as-built record, re-pin if needed | full matrix | 1.5 | — |
+| 4 | `docs/specs`, `docs/gates/G0-gate-pack.md` | as-built record, re-pin if needed | full matrix | 1.5 | done; as-built in section 5 |
 
 Cumulative effort is the plan's 11 ew; the split is indicative.
 
@@ -300,6 +330,12 @@ and seed corpora, with the seed smoke test in the default matrix;
 `check-format.sh`, `check-doc-drift.py` and the full `ctest` matrix are green;
 artifact moves carry their G0 gate pack re-pin; and this sketch is promoted to a
 design note with an as-built record or superseded by one.
+
+Close-out check on 2027-01-01: every clause above is met — the sketch is the
+design record with as-built sections 2–5, no artifact hash moved, the full
+`ctest` matrix passed 74/74, `check-format.sh` is clean and
+`check-doc-drift.py` passes 4/4. The vendor STIL simulator acceptance remains
+the P1 activity.
 
 ## References
 
