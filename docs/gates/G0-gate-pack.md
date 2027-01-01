@@ -199,6 +199,18 @@ test hashes and the CI run identity below no longer describe it.
 > the `ci.yml` source hash moved. This note changes the pack's bytes, so the
 > `cc37d579…` hash above still identifies the pack at `3942c65` only.
 
+> **Note, 2027-01-01 — plan revision v0.15 recorded for the WP-501–WP-506 boundary-scan status.**
+> Plan v0.15 marks the G5.1 and G5.2 gate text as not met where the work is
+> open: WP-501 netlist insertion is not done and the G5.1 functional-mode
+> bypass equivalence proof is not done. The rows list only the implemented
+> checks and name the remaining legs (independent BSDL validator, BSD
+> Compiler comparison, real board model). Plan v0.15 hashes to
+> `sha256:44955ce63ff9d2d16edb6206c41d5b8dd194ec61affbe0c4d1fd966229d4c743`. No scope, package, gate criterion, effort or
+> capacity figure changed; the signed baseline stays v0.9 and the decision,
+> waivers, criterion table and signatures are unchanged. This note changes
+> the pack's bytes, so the `cc37d579…` hash above still identifies the pack
+> at `3942c65` only.
+
 > **Note, 2027-01-01 — required-check snapshot re-pin for the WP-106 slice 3 CI job.**
 > `docs/gates/G0-branch-protection.json` (`c5525d0c` → `abc0e0c5`) now lists
 > the `clang libFuzzer` job as an eleventh required context on `main`, with
@@ -254,7 +266,7 @@ signed v0.9 pin by design):
 | `docs/adr/ADR-009-sat-integration.md` | `9c15584c361586de8e9205421ea696ffd9281a741d52a640ce55e5c0d8437b9a` |
 | `docs/adr/ADR-010-pattern-ir.md` | `a97521ab3ac649f56538f6ccd69f0319af715fd9d9da0d40afd35fe5317f7938` |
 | `docs/adr/ADR-011-deterministic-threading.md` | `57e5549e2d4dea01f06de1351cef3b9211b5175f791ef78418860f22b8c940fc` |
-| `dft-atpg-implementation-plan.md` | `7862006e8ff8a3a54218a37c2f990e749cc8674da09ef9c74d1d83c746b06bef` (v0.9, the signed baseline; v0.14 is `ef3ab3b9…`) |
+| `dft-atpg-implementation-plan.md` | `7862006e8ff8a3a54218a37c2f990e749cc8674da09ef9c74d1d83c746b06bef` (v0.9, the signed baseline; v0.15 is `44955ce6…`) |
 
 Flow content identities (stable across checkout paths after the Yosys
 source-name normalization):

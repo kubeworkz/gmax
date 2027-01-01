@@ -1,6 +1,7 @@
 find_package(Threads REQUIRED)
 
 add_library(gmax_shell STATIC
+  bscan_commands.cpp
   cli.cpp
   commands.cpp)
 

@@ -56,6 +56,7 @@
 #include "core/report/report.h"
 #include "core/sim/fault.h"
 #include "core/version.h"
+#include "shell/bscan_commands.h"
 #include "shell/cli.h"
 
 namespace gmax::shell {
@@ -2320,7 +2321,10 @@ bool register_commands(Cli& cli, std::string& error) {
     if (!cli.add_command(std::move(insert_spec), insert_scan_handler, error)) {
         return false;
     }
-    return cli.add_command(std::move(smoke_spec), sat_smoke_handler, error);
+    if (!cli.add_command(std::move(smoke_spec), sat_smoke_handler, error)) {
+        return false;
+    }
+    return register_bscan_commands(cli, error);
 }
 
 }  // namespace gmax::shell

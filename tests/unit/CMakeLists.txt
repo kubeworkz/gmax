@@ -361,3 +361,16 @@ add_executable(bist_rtl_fixture
 target_link_libraries(bist_rtl_fixture PRIVATE gmax_core)
 gmax_set_warnings(bist_rtl_fixture)
 gmax_set_sanitizers(bist_rtl_fixture)
+
+add_executable(bscan_test
+  bscan_test.cpp)
+target_link_libraries(bscan_test PRIVATE gmax_core)
+gmax_set_warnings(bscan_test)
+gmax_set_sanitizers(bscan_test)
+add_test(NAME bscan COMMAND bscan_test)
+
+add_executable(bscan_fixture
+  bscan_fixture.cpp)
+target_link_libraries(bscan_fixture PRIVATE gmax_core)
+gmax_set_warnings(bscan_fixture)
+gmax_set_sanitizers(bscan_fixture)

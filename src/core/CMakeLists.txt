@@ -10,6 +10,12 @@ add_library(gmax_core STATIC
   bist/controller.cpp
   bist/march.cpp
   bist/sram.cpp
+  bscan/bsdl.cpp
+  bscan/cells.cpp
+  bscan/drc.cpp
+  bscan/tap.cpp
+  bscan/vectors.cpp
+  bscan/verify.cpp
   db/constraints.cpp
   db/crc32.cpp
   db/db.cpp

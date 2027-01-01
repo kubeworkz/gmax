@@ -434,3 +434,12 @@ if(GMAX_IVERILOG AND GMAX_VVP)
       -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/bist-rtl
       -P ${CMAKE_CURRENT_SOURCE_DIR}/process/bist_rtl.cmake)
 endif()
+
+# WP-501..WP-506: boundary-scan CLI process test: BSR map, BSDL, EXTEST and
+# SAMPLE/PRELOAD vectors, boundary-scan DRC with waivers and verification.
+add_test(NAME bscan.cli
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:bscan_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/bscan-cli
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/bscan_cli.cmake)
