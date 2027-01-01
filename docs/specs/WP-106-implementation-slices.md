@@ -14,8 +14,8 @@
 - Checked against the code at `b2c612c`; slice 1 as-built verification is
   recorded in section 2 (`b111914`, gate-pack source re-pin `642e401`); slice 2
   as-built verification is recorded in section 3 (`c817666`); slice 3 as-built
-  verification is recorded in section 4 (`6b5602e`); slice 4 close-out is
-  recorded in section 5.
+  verification is recorded in section 4 (`6b5602e`, `98e4b65`); slice 4
+  close-out is recorded in section 5.
 
 > The branch already carries the WP-106 draft merged from
 > `feat/wp-106-pattern-ir` as `fce6e53` (`b028478`, `a58d534`, `a4ec6c0`):
@@ -218,6 +218,12 @@ This slice owns the corpus coverage and the clang job.
   compilers); each links `gmax_core`, builds with `-fsanitize=fuzzer,address,undefined`
   and is registered as `fuzz.stil`, `fuzz.liberty` and `fuzz.yosys` with
   `-runs=500` over its corpus directory.
+- Corpus copy: libFuzzer writes new seeds into the corpus directory it is
+  given, so the tests now use a copy in the build directory (`98e4b65`). A
+  `fuzz_corpus` target copies `tests/fuzz/corpus` to
+  `${CMAKE_CURRENT_BINARY_DIR}/corpus` at build time, each fuzzer target depends
+  on it, and the three tests pass that copy, so a test run never dirties the
+  source tree.
 - Corpora: each corpus has two seeds — a valid document and a malformed one:
   `stil/basic.stil` and `stil/truncated.stil`, `liberty/basic.lib` and
   `liberty/junk.lib`, `yosys/basic.json` and `yosys/broken.json`.
@@ -229,9 +235,14 @@ This slice owns the corpus coverage and the clang job.
   message from the Yosys importer). Before this slice it only required one valid
   seed per corpus and checked the empty error on STIL only.
 - Checks: `fuzz.seeds` passes after the change; the readers and corpora did not
-  change, so no gate pack hash moved. The clang libFuzzer targets were not built
-  locally (no clang build in this workspace); they are the clang job of the
-  slice and stay unverified here.
+  change, so no gate pack hash moved. On 2027-01-01 the clang libFuzzer targets
+  were built in a separate build directory (`build/fuzz-clang`) with clang
+  23.1.7 and `GMAX_BUILD_FUZZERS=ON`. The test run passed 3/3 (`fuzz.stil`,
+  `fuzz.liberty`, `fuzz.yosys`, about 2.5 s total) with no crash; the new seeds
+  landed in `build/fuzz-clang/tests/fuzz/corpus`, and `tests/fuzz/corpus` kept
+  only the six tracked seeds. The MSYS2 clang rejects `-fsanitize=fuzzer` for
+  its `x86_64-w64-windows-gnu` target, so the build used a temporary compiler
+  wrapper outside the repo; no project file changed for that.
 
 **Remaining for the package.** Slice 4 remains; vendor STIL simulator acceptance
 stays P1.
@@ -277,17 +288,17 @@ default matrix.
   and c499 574/574, `sat_smoke.json` unchanged. No gate pack re-pin was needed;
   section 2 keeps its WP-106 slice 1 tree label (`642e401`).
 - Slices and commits: slice 1 `b111914` plus gate-pack source re-pin `642e401`;
-  slice 2 `c817666`; slice 3 `6b5602e`; slice 4 is the commit that carries this
-  record. Deviations from the sketch: none in scope; slice 2 added a
+  slice 2 `c817666`; slice 3 `6b5602e` and `98e4b65`; slice 4 is the commit that
+  carries this record. Deviations from the sketch: none in scope; slice 2 added a
   multi-pattern round-trip case and slice 3 tightened the seed smoke test, both
   inside their recorded slices. No schema, `.dfdb` format or coverage pin
   changed.
 - Promotion: this sketch is promoted in place to the WP-106 design record; no
   separate design note was written. No plan revision is raised because the
   package's scope and deliverables did not change.
-- Not verified here: the clang libFuzzer targets (this workspace has no clang
-  build) and vendor STIL simulator acceptance (P1). Both stay open as recorded
-  in sections 4 and 3.
+- Not verified here: vendor STIL simulator acceptance (P1), recorded in
+  section 3. The clang libFuzzer targets were built and run outside the default
+  matrix as recorded in section 4.
 
 **Tests.** Full `ctest`, `check-format.sh` and `check-doc-drift.py`; the
 existing coverage pins (c432 479/5, c499 574/574) stay green.
