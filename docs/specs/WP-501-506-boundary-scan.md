@@ -2,9 +2,11 @@
 
 - Status: **partial first implementation, awaiting review.** WP-501–WP-506 are
   not all implemented. The model, BSDL, vector, DRC and verification work runs
-  on synthetic fixtures. WP-501 netlist insertion and the G5.1 functional-mode
-  bypass equivalence proof are **not done**. TBD-13 (package/bond map) and
-  TBD-16 (board/interconnect model) are still absent.
+  on synthetic fixtures. WP-501 netlist insertion is **not done**; a concrete
+  implementation plan and the limits that keep G5.1 open are recorded in
+  section 11. The G5.1 functional-mode bypass equivalence proof is **not done**.
+  TBD-13 (package/bond map) and TBD-16 (board/interconnect model) are still
+  absent.
 - Owner: DFT.
 - Packages: WP-501 *Boundary-scan cells and BSR insertion*, WP-502 *TAP and
   instruction register*, WP-503 *BSDL writer and validator*, WP-504
@@ -36,7 +38,7 @@ adds no gate to the netlist and changes no `.dfdb` schema.
 
 | Package | Status | Implemented | Not done |
 |---|---|---|---|
-| WP-501 | Partial | Cell model, package/pad map intake, BSR map and ordering, control resolution, `insert_bsr` | Netlist insertion of boundary cells; cell types stored in the design database |
+| WP-501 | Partial | Cell model, package/pad map intake, BSR map and ordering, control resolution, `insert_bsr`, concrete netlist-insertion plan in section 11 | Netlist insertion of boundary cells; cell types stored in the design database |
 | WP-502 | Partial | TAP FSM, IR and opcodes, IDCODE/BYPASS/boundary registers, optional INTEST/CLAMP/HIGHZ, test-mode pin model | Netlist test-mode pin insertion |
 | WP-503 | Model complete | BSDL writer, linter, round-trip parser, `write_bsdl` | Independent 1149.1 validator leg |
 | WP-504 | Model complete | EXTEST and SAMPLE/PRELOAD vectors on the pattern IR, STIL, WGL subset, board-model intake and simulation, `write_bscan_vectors` | Full WP-215 WGL writer; real board model (TBD-16) |
@@ -58,7 +60,9 @@ comparison and a real board/interconnect model (TBD-16) are **not done**.
 
 No waiver or signature changes with this note. Plan revision v0.15 records the
 same status in the G5.1 and G5.2 gate text and lists only implemented checks;
-no scope, package, gate criterion, effort or capacity figure changed.
+plan revision v0.16 points G5.1 at the WP-501 netlist insertion plan and G5.1
+limits in section 11. No scope, package, gate criterion, effort or capacity
+figure changed.
 
 ## 4. WP-501 — cells and BSR map (models only)
 
@@ -267,7 +271,84 @@ Limits, recorded so no gate is read as met:
 - TBD-13 and TBD-16 are absent; the package map and board model are intake
   fixtures, not grx930 or G100 deliverables.
 - WP-501 netlist insertion is not done. The BSR map does not rewrite the
-  netlist, so G5.1's functional-mode bypass equivalence proof is not done.
+  netlist, so G5.1's functional-mode bypass equivalence proof is not done. The
+  concrete implementation plan and the limits that keep G5.1 open are in
+  section 11.
 - No vendor BSD Compiler comparison or independent 1149.1 validator is run;
   G5.2's remaining legs are open.
 - The WGL writer is a boundary-scan subset, not the general WP-215 writer.
+
+
+## 11. WP-501 netlist insertion — implementation plan and G5.1 limits
+
+Status: **plan recorded, implementation not started.** WP-501 netlist insertion
+is **not done**, and G5.1 remains **not met**. This section records the concrete
+plan and the limits that keep G5.1 open; it does not claim that any step below
+has run.
+
+### 11.1 Implementation plan
+
+1. **Database model.** Add `db::GateType::BoundaryCell` and a
+   `BoundaryCellRecord` (cell type, package pin, port, direction, control cell
+   index) in `src/core/db/ids.h`, `design.h` and `db.h`. Update flatten, ATPG
+   and simulation switches that enumerate `GateType`, and make the boundary
+   cell a functional bypass element with capture/shift/update state.
+2. **Database schema.** Add an additive `.dfdb` minor (1.8) section for boundary
+   cell records and BSR metadata, written only when boundary cells are present.
+   Files without boundary cells stay at 1.3/1.6/1.7; new tests cover loading
+   older minors and rejecting a newer minor. Add the matching `boundary_cells`
+   view to `FlatNetlist`.
+3. **Insertion pass.** Add `src/core/bscan/insert.{h,cpp}` with
+   `insert_bsr_netlist(const db::DesignDb&, const PackageMap&,
+   const BsrInsertOptions&)`: materialize the flattened design as
+   `insert_scan` does, build the BSR map with `insert_bsr`, refuse any BSC001–
+   BSC004 error, then insert one boundary cell per non-TAP package pin between
+   the pad net and the core port. Keep the original functional path for
+   bypass/SAMPLE, connect three-state controls to their control cells, order
+   the shift chain cell 0 nearest TDO with TDI into the highest index, and add
+   the named capture/shift/update test-mode nets. The pass never overwrites its
+   input design.
+4. **TAP netlist insertion.** Extend the same pass (WP-502) to instantiate the
+   16-state TAP controller and instruction register on the existing `tck`,
+   `tms`, `tdi`, `tdo` and optional `trst_n` ports and connect it to the
+   boundary register. Until this step lands, the TAP exists only in the
+   simulator model.
+5. **Command.** Add `gmax insert_bscan_netlist <design> <package>
+   <output-design> <report> [--bsr map.json] [--ir-length N] [--idcode HEX]
+   [--instructions LIST]`. It writes the inserted `.dfdb`, the BSR map and the
+   report; it exits 1 on bad options and 2 on a load, package, DRC or insertion
+   refusal. `insert_bsr` stays the read-only map command.
+6. **Verification.** Add unit and CLI tests for cell count and order, every
+   pin direction and control combination, functional-path preservation,
+   shift-chain continuity, refusal cases (missing TAP, unknown port, missing
+   control, occupied cell), and `.dfdb` round trip. Add a `bscan-insertion`
+   check to `verify_bscan` only after insertion works: it must prove
+   functional-mode bypass equivalence between the input design and the
+   inserted design with test mode off, and replay EXTEST/SAMPLE vectors against
+   the inserted netlist.
+
+### 11.2 Limits that keep G5.1 open
+
+- **Netlist insertion is not done.** No boundary cell exists in the design
+  database or in a written netlist; only the BSR map description exists.
+- **TAP is not in the netlist.** WP-502 implements the TAP only as a simulator
+  model. G5.1's "TAP present" is not checked on an inserted netlist.
+- **Functional-mode bypass equivalence is not proven.** There is no inserted
+  netlist and no equivalence check that compares the original and inserted
+  designs with test mode off.
+- **TBD-13 is absent.** There is no grx930 or G100 package/bond map; the
+  package map is a synthetic fixture, so pad-to-pin coverage and cell type
+  assignment for real pads are unchecked.
+- **TBD-16 is absent.** The board model is a fixture; no real interconnect
+  model exists.
+- **No independent or vendor check.** No independent 1149.1 BSDL validator,
+  no BSD Compiler comparison and no silicon result exists; those legs also keep
+  G5.2 open.
+- **No inserted-netlist DRC or replay.** The WP-505 DRC report runs on the BSR
+  map and fixture design, not on the output of `insert_bsr_netlist`, and no
+  replay-versus-simulation comparison exists on an inserted netlist.
+
+The spec and plan status moves only after the insertion pass, TAP insertion,
+functional-mode bypass equivalence proof and DRC on a real package map are
+implemented and checked. Until then G5.1 stays **not met** and the spec stays
+partial.

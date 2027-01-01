@@ -211,6 +211,18 @@ test hashes and the CI run identity below no longer describe it.
 > the pack's bytes, so the `cc37d579…` hash above still identifies the pack
 > at `3942c65` only.
 
+> **Note, 2027-01-01 — plan revision v0.16 recorded for the WP-501 netlist insertion plan and G5.1 limits.**
+> Plan v0.16 points the G5.1 gate text at the concrete WP-501 netlist insertion
+> plan and the limits that keep G5.1 open, recorded in
+> `docs/specs/WP-501-506-boundary-scan.md` section 11. WP-501 netlist insertion
+> and the functional-mode bypass equivalence proof remain not done, so G5.1
+> stays not met. Plan v0.16 hashes to
+> `sha256:75707d49e2abe7e0507f8f85e9ce4bb837498528a07979a096b4a50799d43e53`. No scope, package, gate criterion, effort or
+> capacity figure changed; the signed baseline stays v0.9 and the decision,
+> waivers, criterion table and signatures are unchanged. This note changes
+> the pack's bytes, so the `cc37d579…` hash above still identifies the pack
+> at `3942c65` only.
+
 > **Note, 2027-01-01 — required-check snapshot re-pin for the WP-106 slice 3 CI job.**
 > `docs/gates/G0-branch-protection.json` (`c5525d0c` → `abc0e0c5`) now lists
 > the `clang libFuzzer` job as an eleventh required context on `main`, with
@@ -266,7 +278,7 @@ signed v0.9 pin by design):
 | `docs/adr/ADR-009-sat-integration.md` | `9c15584c361586de8e9205421ea696ffd9281a741d52a640ce55e5c0d8437b9a` |
 | `docs/adr/ADR-010-pattern-ir.md` | `a97521ab3ac649f56538f6ccd69f0319af715fd9d9da0d40afd35fe5317f7938` |
 | `docs/adr/ADR-011-deterministic-threading.md` | `57e5549e2d4dea01f06de1351cef3b9211b5175f791ef78418860f22b8c940fc` |
-| `dft-atpg-implementation-plan.md` | `7862006e8ff8a3a54218a37c2f990e749cc8674da09ef9c74d1d83c746b06bef` (v0.9, the signed baseline; v0.15 is `44955ce6…`) |
+| `dft-atpg-implementation-plan.md` | `7862006e8ff8a3a54218a37c2f990e749cc8674da09ef9c74d1d83c746b06bef` (v0.9, the signed baseline; v0.16 is `75707d49…`) |
 
 Flow content identities (stable across checkout paths after the Yosys
 source-name normalization):
