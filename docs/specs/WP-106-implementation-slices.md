@@ -224,6 +224,13 @@ This slice owns the corpus coverage and the clang job.
   `${CMAKE_CURRENT_BINARY_DIR}/corpus` at build time, each fuzzer target depends
   on it, and the three tests pass that copy, so a test run never dirties the
   source tree.
+- CI job: `.github/workflows/ci.yml` now has a `clang libFuzzer` job (`fuzz`)
+  that installs clang, configures with `-DGMAX_BUILD_FUZZERS=ON`, builds
+  `fuzz_stil`, `fuzz_liberty` and `fuzz_yosys`, and runs `fuzz.stil`,
+  `fuzz.liberty` and `fuzz.yosys`. It runs on push to `main` and on pull
+  requests, so the targets are checked on every change instead of locally only.
+  The new `ci.yml` hash is re-pinned in `docs/gates/G0-gate-pack.md` (section 2,
+  `aec7a25c`).
 - Corpora: each corpus has two seeds — a valid document and a malformed one:
   `stil/basic.stil` and `stil/truncated.stil`, `liberty/basic.lib` and
   `liberty/junk.lib`, `yosys/basic.json` and `yosys/broken.json`.

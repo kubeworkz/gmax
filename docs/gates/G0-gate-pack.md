@@ -184,6 +184,21 @@ test hashes and the CI run identity below no longer describe it.
 > source hashes moved. This note changes the pack's bytes, so the `cc37d579…` hash
 > above still identifies the pack at `3942c65` only.
 
+> **Note, 2027-01-01 — source re-pin for the WP-106 slice 3 CI job.**
+> `.github/workflows/ci.yml` (`6bb119f6` → `aec7a25c`) gains an eleventh job,
+> `clang libFuzzer` (`fuzz`), which configures with clang and
+> `-DGMAX_BUILD_FUZZERS=ON`, builds `fuzz_stil`, `fuzz_liberty` and
+> `fuzz_yosys`, and runs `fuzz.stil`, `fuzz.liberty` and `fuzz.yosys` on every
+> push to `main` and every pull request. No report generator, criterion test,
+> artifact hash or schema moved, so the section 2 artifacts and the G0.1–G0.7
+> evidence stay as recorded. The G0.4 row keeps its signed ten-job snapshot and
+> the branch-protection snapshot; the new job is not yet a required context in
+> `docs/gates/G0-branch-protection.json`.
+
+> The decision, waivers, criterion table and signatures are unchanged; only
+> the `ci.yml` source hash moved. This note changes the pack's bytes, so the
+> `cc37d579…` hash above still identifies the pack at `3942c65` only.
+
 ## 1. Gate criterion table
 
 | # | Criterion | Threshold | Status | Evidence | Hash / run |
@@ -208,7 +223,7 @@ signed v0.9 pin by design):
 
 | Path | SHA-256 |
 |---|---|
-| `.github/workflows/ci.yml` | `6bb119f6c7c5cf23e05d231b67b4f885454c0913a9024ce93a1a69eb63f47438` |
+| `.github/workflows/ci.yml` | `aec7a25c695c3c705af4348a6ca0396c45d9739701a6d8772193e8672b095d01` |
 | `docs/gates/G0-branch-protection.json` | `c5525d0cc59d8ad5c0450925f1cb377bf929035dd2e28eb162842c773afc6e8d` |
 | `tests/process/iscas85.cmake` | `8da980d51a5e1b306a0f705a990797db69fdc9f6ad495e57c4d83380baf98768` |
 | `tests/process/pattern_unmasked.cmake` | `a2923a0462e02801da1214b9d82fb0eaa82d4bd86e4b9063d897e662c8dac9e0` |

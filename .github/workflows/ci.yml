@@ -38,6 +38,29 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: ctest --test-dir build/asan --output-on-failure
 
+  # WP-106: libFuzzer targets need clang's fuzzer runtime and are off in the
+  # default matrix, so this job builds them with clang and runs the three fuzz
+  # tests on every change.
+  fuzz:
+    name: clang libFuzzer
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            ninja-build
+      - name: configure
+        run: cmake -S . -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DGMAX_BUILD_FUZZERS=ON
+      - name: build
+        run: cmake --build build/fuzz --target fuzz_stil fuzz_liberty fuzz_yosys
+      - name: test
+        run: ctest --test-dir build/fuzz -R '^fuzz\.(stil|liberty|yosys)$' --no-tests=error --output-on-failure
+
   format:
     name: format
     runs-on: ubuntu-latest
