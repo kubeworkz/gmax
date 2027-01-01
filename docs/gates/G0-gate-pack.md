@@ -163,6 +163,27 @@ test hashes and the CI run identity below no longer describe it.
 > as they are; the sketch itself is promoted to
 > `docs/specs/WP-105-compaction-v1.md` with an as-built section.
 
+> **Note, 2027-01-01 — source re-pin for the WP-106 slice 1 tree (`b111914`).**
+> Slice 1 moves the compaction seed seam onto a capture-frame view and makes IR
+> annotations cover every `Pattern::covers` fault. Three pinned sources moved:
+> `src/core/pattern/compact.h` (`d1ae2c09` → `d41819ba`), `compact.cpp`
+> (`3e0d6a6b` → `23c701c6`) and `src/shell/commands.cpp` (`cf192241` →
+> `ef1c00df`). `ir_build.{h,cpp}` take the collapsed fault list and annotate
+> every covered id, and `commands.cpp` builds the frame view from the last graded
+> capture `ScanFrame`. No report generator, criterion test, manifest schema or
+> pattern schema changed.
+>
+> **No coverage or pattern identity moved.** A fresh local gate run at this tree,
+> with the pinned Yosys 0.71 and `GMAX_REPORTS_DIR` at `reports/g0`, passes G0.1,
+> G0.2, G0.3 and G0.7 and reproduces all thirteen artifacts byte-identically, so
+> they carry the same hashes as the slice 3 table: c432 85 patterns, c499 120
+> patterns, c432 coverage 479/5 and c499 574/574. `sat_smoke.json` keeps its
+> slice 1 hash.
+>
+> The decision, waivers, criterion table and signatures are unchanged; only
+> source hashes moved. This note changes the pack's bytes, so the `cc37d579…` hash
+> above still identifies the pack at `3942c65` only.
+
 ## 1. Gate criterion table
 
 | # | Criterion | Threshold | Status | Evidence | Hash / run |
@@ -181,7 +202,7 @@ pinned 0.71 build and its MiniSat is the pinned 2.2.1 build.
 
 ## 2. Evidence artifacts, by path and hash
 
-Tracked evidence sources current for the WP-105 slice 3 tree (re-pinned
+Tracked evidence sources current for the WP-106 slice 1 tree (re-pinned
 2027-01-01; the signed baseline remains `2649fe8`, and the plan row keeps its
 signed v0.9 pin by design):
 
@@ -199,11 +220,11 @@ signed v0.9 pin by design):
 | `tests/process/fault_diff.cmake` | `8dfe0c03e49cfc9ec2c939dac484ef4d7ba5e5ad66950f5b787f869578df799d` |
 | `tests/differential/fault_diff.cpp` | `e71178b0308c2b74889e0c98d6ed43d6631de81ce77578faaa491f107bca3100` |
 | `tests/CMakeLists.txt` | `beadfdd4443899e0899a21ccab3e5f24f9e0f796c0760060f680e774e30a0258` |
-| `src/core/pattern/compact.h` | `d1ae2c09939286ce7aecbe0b7a36500d2d484a2db41726449a76799f69a92d29` |
-| `src/core/pattern/compact.cpp` | `3e0d6a6b25d9853e25e2c05cdfcd603de92356e32ff575aa9e2379c5349b2ed9` |
+| `src/core/pattern/compact.h` | `d41819ba7e9d20fbc4b0c8c8716468d230084c727974a32ba16ca3d8cc49b056` |
+| `src/core/pattern/compact.cpp` | `23c701c65ec5435fb355df21425e6392e9edfebc9ba2f9c726ca7c87142c1ed0` |
 | `src/core/report/report.cpp` | `874abe68b803800b150818ad4be9965e61d96cd5831cee1544a0c75b8f8fe300` |
 | `src/core/report/report.h` | `3b88b0fe3b3961aeff1d531f4b45542c82aeff71c88bca85e1a329f7146c1014` |
-| `src/shell/commands.cpp` | `cf19224137c688a276b393ac1eb59f14f3e7a77317b6cb7ef59511ca0d6a1bad` |
+| `src/shell/commands.cpp` | `ef1c00df9ce7a3ddf3a75959473c5f7ab795e2b37bec4b2e5cd1b5b1c900aa61` |
 | `docs/adr/ADR-009-sat-integration.md` | `9c15584c361586de8e9205421ea696ffd9281a741d52a640ce55e5c0d8437b9a` |
 | `docs/adr/ADR-010-pattern-ir.md` | `a97521ab3ac649f56538f6ccd69f0319af715fd9d9da0d40afd35fe5317f7938` |
 | `docs/adr/ADR-011-deterministic-threading.md` | `57e5549e2d4dea01f06de1351cef3b9211b5175f791ef78418860f22b8c940fc` |
@@ -225,11 +246,10 @@ As of `a15b347`, the process tests preserve their reports under
 writes generated files into the checkout; the `G0 pinned-tool gates` job sets it
 to `${GITHUB_WORKSPACE}/reports/g0` explicitly, so the artifact paths below stay
 stable. The tree is generated and ignored by git. These artifacts were re-produced by
-the local gate run on 2027-01-01 at the WP-105 slice 3 tree, with the pinned
+the local gate run on 2027-01-01 at the WP-106 slice 1 tree, with the pinned
 Yosys 0.71 and `GMAX_REPORTS_DIR` at the gate path `reports/g0`; the full
-`ctest` matrix passed (74/74). The coverage files are byte-identical to the
-earlier pin; the manifests and `patterns.json` files moved with the slice 3
-absorb pass (c432 85 patterns, c499 120 patterns), and `sat_smoke.json` keeps
+`ctest` matrix passed (74/74). All thirteen artifacts are byte-identical to the
+slice 3 pin (c432 85 patterns, c499 120 patterns), and `sat_smoke.json` keeps
 its slice 1 hash. The manifests embed this machine's
 work-directory paths, so their hashes are local evidence identities, as before,
 not CI identities.
