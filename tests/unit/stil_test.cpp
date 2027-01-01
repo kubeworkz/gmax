@@ -397,6 +397,47 @@ void test_validation() {
     expect(!pattern::valid_ir(ir, reason), "a short cycle vector is not valid");
 }
 
+void test_merged_patterns_round_trip() {
+    // A compacted pattern set carries several patterns, each with several covered
+    // faults, several cycles and a high-Z drive point. The whole set survives the
+    // STIL round trip with structural equality and the same canonical hash.
+    pattern::PatternIr ir = make_ir(true);
+    pattern::IrPattern second = ir.patterns[0];
+    second.id = 1;
+    second.detects = {{std::string("q_b"), 1}};
+    second.coverage = 1;
+    pattern::Cycle second_cycle = second.cycles[0];
+    second_cycle.drive[0] = sim::Logic4::Z;
+    second_cycle.high_z[0] = 1;
+    second_cycle.mask[1] = 1;
+    second_cycle.expected[1] = sim::Logic4::X;
+    second.cycles.push_back(second_cycle);
+    ir.patterns.push_back(second);
+
+    const std::string text = pattern::write_stil(ir);
+    const pattern::StilReadResult read = pattern::read_stil(text);
+    expect(read.ok, "a pattern set with several patterns parses back");
+    if (!read.ok) {
+        std::cerr << "  reader error: " << read.line << '.' << read.column << ": " << read.error
+                  << std::endl;
+        return;
+    }
+    expect(read.ir.patterns.size() == 2, "both patterns survive the round trip");
+    expect(read.ir.patterns.size() == 2 && read.ir.patterns[0].detects.size() == 2 &&
+               read.ir.patterns[0].coverage == 2,
+           "the merged pattern keeps both covered faults and its coverage");
+    expect(read.ir.patterns.size() == 2 && read.ir.patterns[1].cycles.size() == 2 &&
+               read.ir.patterns[1].cycles[1].drive[0] == sim::Logic4::Z &&
+               read.ir.patterns[1].cycles[1].high_z[0] == 1 &&
+               read.ir.patterns[1].cycles[1].mask[1] == 1,
+           "the masked cycle and high-Z flag survive the round trip");
+    expect(read.ir == ir, "the parsed pattern set is structurally equal to the source");
+    expect(pattern::canonical_hash(read.ir) == pattern::canonical_hash(ir),
+           "the canonical hash survives the multi-pattern round trip");
+    expect(pattern::write_stil(read.ir) == text,
+           "the second write of the pattern set is byte-identical");
+}
+
 void test_spf() {
     const std::string spf = "STIL 1.1;\n"
                             "Signals {\n  a In;\n  y Out;\n}\n"
@@ -501,6 +542,7 @@ int main() {
     test_multiple_detects();
     test_seeded_load_frame();
     test_round_trip();
+    test_merged_patterns_round_trip();
     test_capture_identity_round_trip();
     test_hash_and_equality();
     test_validation();

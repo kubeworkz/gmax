@@ -10,7 +10,8 @@
   sections 1.1 and 9 are the design authority, with architecture sections
   12.1–12.5 and the plan's WP-106 row above them.
 - Checked against the code at `b2c612c`; slice 1 as-built verification is
-  recorded in section 2 (`b111914`, gate-pack source re-pin `642e401`).
+  recorded in section 2 (`b111914`, gate-pack source re-pin `642e401`); slice 2
+  as-built verification is recorded in section 3.
 
 > The branch already carries the WP-106 draft merged from
 > `feat/wp-106-pattern-ir` as `fce6e53` (`b028478`, `a58d534`, `a4ec6c0`):
@@ -147,9 +148,40 @@ tests or the c432/c499 counts is a conversion bug, not a re-baseline.
 
 ## 3. Slice 2 — STIL/SPF reader and round-trip equality (3 ew)
 
-**Status.** The reader, `read_stil` command and round-trip cases are in the tree
-from `b028478` and `a58d534`. This slice owns the round-trip pin and any gap
-found, including merged patterns with several covered faults.
+**Status: done — reader and round-trip pin verified 2027-01-01.** The reader,
+`read_stil` command and round-trip cases were already in the tree from `b028478`
+and `a58d534`. This slice owns the round-trip pin and any gap found, including
+merged patterns with several covered faults.
+
+**As-built verification.**
+
+- Writer and reader: `write_stil` emits the STIL 1.1 subset plus `// gmax`
+  annotations for the pin map, capture identity, timing values, per-cycle mask
+  and high-Z names, pattern annotations and scan frames; `read_stil` restores all
+  of them and `read_spf` refuses a document with a Pattern block. Unknown
+  top-level blocks are skipped; a malformed known block, an unknown signal, a
+  duplicate signal, a bad direction, a `C` block without `V`, an unterminated
+  block or comment, and a truncated `Pattern` block return a line and column
+  error.
+- Round-trip pin: `stil_test` `test_round_trip` checks structural equality,
+  canonical hash and a byte-identical second write; `test_multiple_detects`
+  checks merged patterns with two covered faults; `test_seeded_load_frame`
+  checks the seeded load frame; `test_capture_identity_round_trip` checks
+  capture hash and masked domains including escaping and empty lists. This slice
+  adds `test_merged_patterns_round_trip`: a two-pattern set with a merged
+  pattern carrying two covered faults, a second cycle with a high-Z drive point
+  and a masked compare, structural equality, the same canonical hash and a
+  byte-identical second write.
+- Command surface: `cli.pattern-stil` checks the masked export and manifest STIL
+  fields, `read_stil` on the exported file (`kind: stil`, `gmax-pattern-ir-1`,
+  capture identity and frames in the IR JSON), an SPF file (`kind: spf`,
+  `patterns: 0`) and the malformed exit path (exit 2, error names file, line and
+  column, no report written).
+- Checks: `stil` and `cli.pattern-stil` both pass after the new test; the reader
+  and writer sources did not need a change, so no gate pack hash moved.
+
+**Remaining for the package.** Slices 3–4 remain; vendor STIL simulator
+acceptance stays P1.
 
 **What lands.** The reader accepts the writer's STIL 1.1 subset and a
 pattern-less SPF file through the same grammar, reports `stil` or `spf`, skips
@@ -208,7 +240,7 @@ existing coverage pins (c432 479/5, c499 574/574) stay green.
 | Slice | Files | Behaviour visible | Tests | ew | Base in tree |
 |---|---|---|---|---|---|
 | 1 | `ir.{h,cpp}`, `ir_build.{h,cpp}`, `stil.{h,cpp}`, `compact.h`, `commands.cpp` | IR frames and annotations, `patterns.stil`, seed seam | `stil_test`, `cli.pattern-stil`, compact tests | 4.5 | done; as-built in section 2 |
-| 2 | `stil.{h,cpp}`, `commands.cpp` (`read_stil`) | STIL/SPF reader and round trip | `stil_test`, `cli.pattern-stil` | 3 | reader and round-trip pin present |
+| 2 | `stil.{h,cpp}`, `commands.cpp` (`read_stil`) | STIL/SPF reader and round trip | `stil_test`, `cli.pattern-stil` | 3 | done; as-built in section 3 |
 | 3 | `tests/fuzz/*` | fuzz targets and corpora | `fuzz.seeds`, clang fuzz tests | 2 | present |
 | 4 | `docs/specs`, `docs/gates/G0-gate-pack.md` | as-built record, re-pin if needed | full matrix | 1.5 | — |
 
