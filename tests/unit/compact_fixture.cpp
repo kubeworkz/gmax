@@ -1,11 +1,15 @@
-// Process-level design fixture for WP-105 slice 2:
+// Process-level design fixture for WP-105 slices 2 and 3:
 //
 //   static        two independent cones with a conflict between them, y1 = a AND b
 //                 and y2 = NOT(a) AND c, with two faults in each cone. The faults
 //                 in one cone share one pattern, and the two cones disagree on `a`,
 //                 so the greedy merge pass packs four patterns into two.
+//   dynamic       two faults that share one capture frame but whose individual
+//                 patterns fix conflicting values of `x`: nC = x AND c (needs x=1)
+//                 and n2 = b AND c (whose search sets x=0 to pass yX = n2 XOR x).
+//                 Merge leaves two patterns; absorb packs both into the first.
 //
-// usage: compact_fixture <static> <output.dfdb> <output.faults>
+// usage: compact_fixture <static|dynamic> <output.dfdb> <output.faults>
 
 #include <cstdint>
 #include <iostream>
@@ -61,7 +65,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     const std::string mode = argv[1];
-    if (mode != "static") {
+    if (mode != "static" && mode != "dynamic") {
         std::cerr << "unknown mode '" << mode << "'" << std::endl;
         return 1;
     }
@@ -70,18 +74,35 @@ int main(int argc, char** argv) {
     design.top = "top";
     db::Module top;
     top.name = "top";
-    top.inputs = {"a", "b", "c", "clk"};
-    top.outputs = {"y1", "y2"};
-    top.gates = {
-        gate(db::GateType::And2, "g_n1", {"a", "b"}, "n1"),
-        gate(db::GateType::Buf, "g_y1", {"n1"}, "y1"),
-        gate(db::GateType::Not, "g_ai", {"a"}, "ai"),
-        gate(db::GateType::And2, "g_n2", {"ai", "c"}, "n2"),
-        gate(db::GateType::Buf, "g_y2", {"n2"}, "y2"),
-        // One state element keeps the declared clock non-idle so the derived
-        // capture procedure has a frame; nothing reads its output.
-        gate(db::GateType::Dff, "ff_dead", {"a", "clk"}, "n_dead"),
-    };
+    std::vector<std::string> fault_nets;
+    if (mode == "static") {
+        top.inputs = {"a", "b", "c", "clk"};
+        top.outputs = {"y1", "y2"};
+        top.gates = {
+            gate(db::GateType::And2, "g_n1", {"a", "b"}, "n1"),
+            gate(db::GateType::Buf, "g_y1", {"n1"}, "y1"),
+            gate(db::GateType::Not, "g_ai", {"a"}, "ai"),
+            gate(db::GateType::And2, "g_n2", {"ai", "c"}, "n2"),
+            gate(db::GateType::Buf, "g_y2", {"n2"}, "y2"),
+            // One state element keeps the declared clock non-idle so the derived
+            // capture procedure has a frame; nothing reads its output.
+            gate(db::GateType::Dff, "ff_dead", {"a", "clk"}, "n_dead"),
+        };
+        fault_nets = {"n1", "y1", "n2", "y2"};
+    } else {
+        top.inputs = {"b", "c", "x", "clk"};
+        top.outputs = {"yC", "yX"};
+        top.gates = {
+            // A fault on n2 propagates through XOR whatever `x` is, but PODEM
+            // sets the unknown side to 0, so its pattern fixes x=0.
+            gate(db::GateType::And2, "g_n2", {"b", "c"}, "n2"),
+            gate(db::GateType::Xor2, "g_yX", {"n2", "x"}, "yX"),
+            gate(db::GateType::And2, "g_nC", {"x", "c"}, "nC"),
+            gate(db::GateType::Buf, "g_yC", {"nC"}, "yC"),
+            gate(db::GateType::Dff, "ff_dead", {"b", "clk"}, "n_dead"),
+        };
+        fault_nets = {"nC", "n2"};
+    }
     design.modules = {top};
 
     db::DesignDb database;
@@ -104,13 +125,14 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    const std::vector<db::NetId> nets = {net_named(database, "n1"), net_named(database, "y1"),
-                                         net_named(database, "n2"), net_named(database, "y2")};
-    for (const db::NetId net : nets) {
+    std::vector<db::NetId> nets;
+    for (const std::string& name : fault_nets) {
+        const db::NetId net = net_named(database, name);
         if (net == db::kInvalidId) {
-            std::cerr << "fixture is missing an expected net" << std::endl;
+            std::cerr << "fixture is missing expected net '" << name << "'" << std::endl;
             return 1;
         }
+        nets.push_back(net);
     }
 
     std::vector<sim::Fault> raw;

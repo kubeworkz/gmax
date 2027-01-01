@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "core/atpg/podem.h"
 #include "core/db/flat.h"
 #include "core/db/string_table.h"
 #include "core/pattern/pattern.h"
@@ -71,5 +72,44 @@ CompactResult compact_patterns(const db::FlatNetlist& netlist, const db::StringT
                                const GradedFrame& frame, std::span<const Pattern> patterns,
                                std::span<const GradedFault> faults,
                                std::chrono::milliseconds time_cap = kDefaultMergeCap);
+
+// WP-105 slice 3: one pattern's attempt to absorb one already-detected objective
+// fault. The search runs under the values the pattern already fixes (drive and
+// PPI) as hard constraints; when it detects the objective, newly specified values
+// are folded in, the observations are recomputed, and the whole covered set is
+// re-graded. A conflicting value, a missed detection, or a failed re-grade leaves
+// `absorbed` false and returns the candidate unchanged.
+struct AbsorbOutcome {
+    bool absorbed = false;
+    MergeCandidate candidate;
+};
+
+AbsorbOutcome absorb(const db::FlatNetlist& netlist, const db::StringTable& strings,
+                     const GradedFrame& frame, const MergeCandidate& candidate,
+                     const GradedFault& objective, std::span<const GradedFault> faults,
+                     const atpg::PodemBudget& budget = {});
+
+// The dynamic pass over a run's patterns in fault-id order: for each pattern, for
+// each uncovered fault in fault-id order, up to a per-pattern objective cap and a
+// wall-clock cap, try `absorb`. After the pass a pattern whose every covered fault
+// is already covered by an earlier surviving pattern is dropped, so the covered
+// set stays the same while the count falls.
+struct AbsorbResult {
+    std::vector<Pattern> patterns;
+    std::size_t absorbed = 0;
+};
+
+// Per-pattern cap on absorb attempts and wall-clock cap of the pass, architecture
+// 9.8. A zero or negative wall-clock cap stops before the first attempt; a zero
+// objective cap allows no attempt.
+inline constexpr std::size_t kDefaultAbsorbObjectives = 32;
+inline constexpr std::chrono::milliseconds kDefaultAbsorbCap{5000};
+
+AbsorbResult absorb_patterns(const db::FlatNetlist& netlist, const db::StringTable& strings,
+                             const GradedFrame& frame, std::span<const Pattern> patterns,
+                             std::span<const GradedFault> faults,
+                             const atpg::PodemBudget& budget = {},
+                             std::size_t objective_cap = kDefaultAbsorbObjectives,
+                             std::chrono::milliseconds time_cap = kDefaultAbsorbCap);
 
 }  // namespace gmax::pattern

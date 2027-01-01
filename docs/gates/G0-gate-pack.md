@@ -130,6 +130,28 @@ test hashes and the CI run identity below no longer describe it.
 > hashes moved. This note changes the pack's bytes, so the `cc37d579…` hash
 > above still identifies the pack at `3942c65` only.
 
+> **Note, 2027-01-01 — evidence re-pinned to the WP-105 slice 3 tree.**
+> `run_atpg` now runs the dynamic absorb pass after the merge: `compact.{h,cpp}`
+> add `absorb` (a constrained `run_podem` call under the pattern's fixed values,
+> value folding and a re-grade of the whole covered set) and `absorb_patterns`
+> (per-pattern objective cap, wall-clock cap, and dropping redundant patterns),
+> and `commands.cpp` prints `absorbed: Z` on stdout. No schema moved and no engine
+> entry point was added. **Coverage did not move**: c432 stays 479/5 and c499
+> 574/574, and both coverage files are byte-identical. Pattern identities moved
+> again: c432's `patterns.json` falls from 128 to 85 patterns (eligible run:
+> 127 faults absorbed; before-absorb 128 patterns in 22.3 s, after-absorb 85
+> patterns in 25.4 s on this machine, and the wall-clock cap did not cut the pass
+> because two runs wrote the same pattern bytes), and c499's falls from 145 to
+> 120 patterns. `threads.cmake` still shows 1-vs-4 patterns byte-identical. The
+> pinned sources that moved are `src/core/pattern/compact.h`, `compact.cpp`,
+> `src/shell/commands.cpp` and `tests/CMakeLists.txt`;
+> `tests/process/compact_dynamic.cmake` is the new slice 3 process test.
+> `sat_smoke.json` was not re-produced by this slice and keeps its slice 1 hash.
+>
+> The decision, waivers, criterion table and signatures are unchanged; only
+> hashes moved. This note changes the pack's bytes, so the `cc37d579…` hash
+> above still identifies the pack at `3942c65` only.
+
 ## 1. Gate criterion table
 
 | # | Criterion | Threshold | Status | Evidence | Hash / run |
@@ -148,8 +170,8 @@ pinned 0.71 build and its MiniSat is the pinned 2.2.1 build.
 
 ## 2. Evidence artifacts, by path and hash
 
-Tracked evidence sources current for the WP-105 slice 2 tree (re-pinned
-2026-12-31; the signed baseline remains `2649fe8`, and the plan row keeps its
+Tracked evidence sources current for the WP-105 slice 3 tree (re-pinned
+2027-01-01; the signed baseline remains `2649fe8`, and the plan row keeps its
 signed v0.9 pin by design):
 
 | Path | SHA-256 |
@@ -159,17 +181,18 @@ signed v0.9 pin by design):
 | `tests/process/iscas85.cmake` | `8da980d51a5e1b306a0f705a990797db69fdc9f6ad495e57c4d83380baf98768` |
 | `tests/process/pattern_unmasked.cmake` | `a2923a0462e02801da1214b9d82fb0eaa82d4bd86e4b9063d897e662c8dac9e0` |
 | `tests/process/compact_static.cmake` | `af36d4b767aeb52b1ce7bf4fae9785ec3b3d27c46ded4328b695f022cb688b6b` |
+| `tests/process/compact_dynamic.cmake` | `fb8c7f596b84e4926f415a1d8d69661693818039956550f2e657e6d46e6aa774` |
 | `tests/process/sat_smoke.cmake` | `f9b07fab44c2d51350ebebaad106ce61be8939c4a718e47afedb67c7cae97d3b` |
 | `tests/process/sat_smoke.py` | `6a85ea4fde3021d5803bfa8143455f4d77f9bdadde4c1f1fbcf6383a1040320a` |
 | `tests/process/threads.cmake` | `2f2e3aa817c10a6fe2225dccad66f80066c47b494ee689851671cc76465bae40` |
 | `tests/process/fault_diff.cmake` | `8dfe0c03e49cfc9ec2c939dac484ef4d7ba5e5ad66950f5b787f869578df799d` |
 | `tests/differential/fault_diff.cpp` | `e71178b0308c2b74889e0c98d6ed43d6631de81ce77578faaa491f107bca3100` |
-| `tests/CMakeLists.txt` | `31a692357fbaa84bca3d97f736fe5606717e7e2be1d8b6675616e9c2d68a25ca` |
-| `src/core/pattern/compact.h` | `976c7793692a8169359927e0eaefb841ed42f06afe401694424eff2915e0a2a7` |
-| `src/core/pattern/compact.cpp` | `5d3221c8a2fee5f5a38f14bfe4b65c4cd523ab3c8cd6f810af785770469edba7` |
+| `tests/CMakeLists.txt` | `beadfdd4443899e0899a21ccab3e5f24f9e0f796c0760060f680e774e30a0258` |
+| `src/core/pattern/compact.h` | `d1ae2c09939286ce7aecbe0b7a36500d2d484a2db41726449a76799f69a92d29` |
+| `src/core/pattern/compact.cpp` | `3e0d6a6b25d9853e25e2c05cdfcd603de92356e32ff575aa9e2379c5349b2ed9` |
 | `src/core/report/report.cpp` | `874abe68b803800b150818ad4be9965e61d96cd5831cee1544a0c75b8f8fe300` |
 | `src/core/report/report.h` | `3b88b0fe3b3961aeff1d531f4b45542c82aeff71c88bca85e1a329f7146c1014` |
-| `src/shell/commands.cpp` | `1ed7e1a10e5882a910bfefa0b6194d6ad44a1bdc26885dd7d85102d910750c33` |
+| `src/shell/commands.cpp` | `cf19224137c688a276b393ac1eb59f14f3e7a77317b6cb7ef59511ca0d6a1bad` |
 | `docs/adr/ADR-009-sat-integration.md` | `9c15584c361586de8e9205421ea696ffd9281a741d52a640ce55e5c0d8437b9a` |
 | `docs/adr/ADR-010-pattern-ir.md` | `a97521ab3ac649f56538f6ccd69f0319af715fd9d9da0d40afd35fe5317f7938` |
 | `docs/adr/ADR-011-deterministic-threading.md` | `57e5549e2d4dea01f06de1351cef3b9211b5175f791ef78418860f22b8c940fc` |
@@ -191,30 +214,30 @@ As of `a15b347`, the process tests preserve their reports under
 writes generated files into the checkout; the `G0 pinned-tool gates` job sets it
 to `${GITHUB_WORKSPACE}/reports/g0` explicitly, so the artifact paths below stay
 stable. The tree is generated and ignored by git. These artifacts were re-produced by
-the local gate run on 2026-12-31 at the WP-105 slice 2 tree, with the pinned
-Yosys 0.71 and `GMAX_REPORTS_DIR` at the gate path `reports/g0`; `cli.iscas85`,
-`cli.sat-smoke` and `cli.threads` all passed. The coverage files are
-byte-identical to the earlier pin; the manifests and `patterns.json` files
-moved with the slice 2 merge pass (c432 128 patterns, c499 145 patterns), and
-`sat_smoke.json` keeps its slice 1 hash. The manifests embed this machine's
+the local gate run on 2027-01-01 at the WP-105 slice 3 tree, with the pinned
+Yosys 0.71 and `GMAX_REPORTS_DIR` at the gate path `reports/g0`; the full
+`ctest` matrix passed (74/74). The coverage files are byte-identical to the
+earlier pin; the manifests and `patterns.json` files moved with the slice 3
+absorb pass (c432 85 patterns, c499 120 patterns), and `sat_smoke.json` keeps
+its slice 1 hash. The manifests embed this machine's
 work-directory paths, so their hashes are local evidence identities, as before,
 not CI identities.
 
 | Artifact path | SHA-256 |
 |---|---|
 | `reports/g0/iscas85/c432/coverage.json` | `e88f7dd496501f201bd51bcf5e53f35298be4fb0bba349746339453314ad9054` |
-| `reports/g0/iscas85/c432/manifest.json` | `634d910e54995d4e3b9956c9736c1814ad24d58c3d15aa645c044817c0e184c4` |
-| `reports/g0/iscas85/c432/patterns.json` | `732e62e185f4d00291a47873725b58d25936cf63c0dcd478273d25ae1428f903` |
+| `reports/g0/iscas85/c432/manifest.json` | `2570490a73515407f2aa55a8b59f81af0619b2381fc572443ba08306859c8aac` |
+| `reports/g0/iscas85/c432/patterns.json` | `7f65a5bb9bc8b9c48b5b3c614ae5109fc7cb4d0c00c44ca523a36279d57d4de1` |
 | `reports/g0/iscas85/c499/coverage.json` | `e1dc15b0d86eb22650d6eedb8fe77178c87d6098ae82f1846e8f40b90af6d6c9` |
-| `reports/g0/iscas85/c499/manifest.json` | `23f424caa343f0b510176689d07a2a67d455b3cf2511765b7cf62db28dd655cf` |
-| `reports/g0/iscas85/c499/patterns.json` | `cfc022c9d8743d22d0d328498831f66b84d152a5fd8fe9e9b0d51168e362fe0c` |
+| `reports/g0/iscas85/c499/manifest.json` | `a7f9f4e60848e86593f257eb460ba0cdbebf28ca1aefd285a2ca5f9524d7ccbb` |
+| `reports/g0/iscas85/c499/patterns.json` | `6c98438056354de532dc9e1ba514bcaeb33e185abcf330c36d5492a93b281783` |
 | `reports/g0/sat_smoke.json` | `725ee839ad8b28c7de97a2f8eabefb70731199b8ab634c2d1771d1cf45899b20` |
 | `reports/g0/threads/one/coverage.json` | `e88f7dd496501f201bd51bcf5e53f35298be4fb0bba349746339453314ad9054` |
-| `reports/g0/threads/one/manifest.json` | `1c5ba70fb8908b64d95114de83ffd068cc3d0bdb61d7745995af630c691d19c4` |
-| `reports/g0/threads/one/patterns.json` | `732e62e185f4d00291a47873725b58d25936cf63c0dcd478273d25ae1428f903` |
+| `reports/g0/threads/one/manifest.json` | `1f9ab5021048b3da958c32d43e3f0a8897da9806cfc380c2c8b54115e49be6dc` |
+| `reports/g0/threads/one/patterns.json` | `7f65a5bb9bc8b9c48b5b3c614ae5109fc7cb4d0c00c44ca523a36279d57d4de1` |
 | `reports/g0/threads/four/coverage.json` | `e88f7dd496501f201bd51bcf5e53f35298be4fb0bba349746339453314ad9054` |
-| `reports/g0/threads/four/manifest.json` | `0e538ad958d18f92a962e97315b720c010abe5a502b74383743b2009c6002f84` |
-| `reports/g0/threads/four/patterns.json` | `732e62e185f4d00291a47873725b58d25936cf63c0dcd478273d25ae1428f903` |
+| `reports/g0/threads/four/manifest.json` | `723f3be1522862e114a577222ab2906ebe933f3c82eeac4ba0e69fcdc2c6749a` |
+| `reports/g0/threads/four/patterns.json` | `7f65a5bb9bc8b9c48b5b3c614ae5109fc7cb4d0c00c44ca523a36279d57d4de1` |
 
 At `2649fe8`, the gate job uploads this tree with `actions/upload-artifact@v4`
 as `g0-evidence`. The step uses `if: always()` so a failed gate still yields the

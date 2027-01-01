@@ -963,6 +963,21 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         database.flat(), database.strings(), graded_frame, pattern_set.patterns, graded_faults);
     pattern_set.patterns = compacted.patterns;
 
+    // WP-105 slice 3: the absorb pass runs after the merge, over the already
+    // detected faults only, so it can never change a fault's status. Each
+    // absorbed fault is re-graded with its pattern's whole covered set.
+    std::vector<pattern::GradedFault> detected_faults;
+    detected_faults.reserve(detected);
+    for (std::size_t index = 0; index < grade_count; ++index) {
+        if (masked_outcome[index] == 0 && grades[index].status == atpg::PodemStatus::Detected) {
+            detected_faults.push_back(graded_faults[index]);
+        }
+    }
+    const pattern::AbsorbResult absorbed_pass =
+        pattern::absorb_patterns(database.flat(), database.strings(), graded_frame,
+                                 compacted.patterns, detected_faults, budget);
+    pattern_set.patterns = absorbed_pass.patterns;
+
     report::CoverageSummary summary;
     summary.raw = faults.raw.size();
     summary.collapsed = faults.collapsed.size();
@@ -1012,6 +1027,7 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
     out << "patterns: " << pattern_set.patterns.size() << "\n";
     out << "frames: " << pattern_frame_count << "\n";
     out << "merged: " << compacted.merged << " refused: " << compacted.refused << "\n";
+    out << "absorbed: " << absorbed_pass.absorbed << "\n";
     out << "coverage raw: " << summary.raw_detected << '/' << summary.raw << "\n";
     out << "coverage collapsed: " << summary.detected << '/' << summary.collapsed << "\n";
     out << "coverage testable: " << summary.detected << '/' << (summary.detected + summary.aborted)

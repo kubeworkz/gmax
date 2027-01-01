@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include "core/atpg/logic5.h"
+#include "core/atpg/podem.h"
 #include "core/db/ids.h"
 #include "core/sim/fault.h"
 #include "core/sim/logic.h"
@@ -83,21 +85,51 @@ std::vector<PatternPpi> merge_ppi(const std::vector<PatternPpi>& left,
     return out;
 }
 
-// Seeds the frame's values from the candidate's drive and PPI values. A known
-// name is written; an X stays X, which is the unseeded value.
+// Seeds the frame's values from a pattern's drive and PPI values. A known name
+// is written; an X stays X, which is the unseeded value.
 void seed_values(const db::FlatNetlist& netlist, const db::StringTable& strings,
-                 const MergeCandidate& candidate, std::vector<sim::Logic4>& values) {
-    for (const PatternDrive& entry : candidate.pattern.drive) {
+                 const Pattern& pattern, std::vector<sim::Logic4>& values) {
+    for (const PatternDrive& entry : pattern.drive) {
         const NetId net = net_named(netlist, strings, entry.name);
         if (net != db::kInvalidId && sim::logic4_known(entry.value)) {
             values[net] = entry.value;
         }
     }
-    for (const PatternPpi& entry : candidate.pattern.ppi) {
+    for (const PatternPpi& entry : pattern.ppi) {
         const NetId net = net_named(netlist, strings, entry.name);
         if (net != db::kInvalidId && sim::logic4_known(entry.value)) {
             values[net] = entry.value;
         }
+    }
+}
+
+// The observation expected values come from a fresh good-machine simulation of
+// the pattern's frame; a masked observation and an unknown observation stay X.
+void recompute_observations(const db::FlatNetlist& netlist, const db::StringTable& strings,
+                            Pattern& pattern) {
+    std::vector<sim::Logic4> values(netlist.net_count(), sim::Logic4::X);
+    seed_values(netlist, strings, pattern, values);
+    const db::Status evaluated = sim::evaluate(netlist, values);
+    for (PatternObservation& observation : pattern.observations) {
+        observation.expected = sim::Logic4::X;
+        if (observation.masked_cycle != kNoMaskCycle || !evaluated.ok()) {
+            continue;
+        }
+        const NetId net = net_named(netlist, strings, observation.name);
+        if (net != db::kInvalidId && net < values.size() && sim::logic4_known(values[net])) {
+            observation.expected = values[net];
+        }
+    }
+}
+
+sim::Logic4 good_value(const atpg::Logic5 value) {
+    switch (atpg::logic5_good(value)) {
+    case 0:
+        return sim::Logic4::Zero;
+    case 1:
+        return sim::Logic4::One;
+    default:
+        return sim::Logic4::X;
     }
 }
 
@@ -155,20 +187,8 @@ MergeCandidate merge(const db::FlatNetlist& netlist, const db::StringTable& stri
     // The expected values come from a fresh good-machine simulation of the merged
     // frame: a merged drive changes every internal value. The observation layout,
     // names and mask cycles stay the frame's; a masked observation keeps X.
-    std::vector<sim::Logic4> values(netlist.net_count(), sim::Logic4::X);
-    seed_values(netlist, strings, out, values);
-    const db::Status evaluated = sim::evaluate(netlist, values);
     merged.observations = lower.observations;
-    for (PatternObservation& observation : merged.observations) {
-        observation.expected = sim::Logic4::X;
-        if (observation.masked_cycle != kNoMaskCycle || !evaluated.ok()) {
-            continue;
-        }
-        const NetId net = net_named(netlist, strings, observation.name);
-        if (net != db::kInvalidId && net < values.size() && sim::logic4_known(values[net])) {
-            observation.expected = values[net];
-        }
-    }
+    recompute_observations(netlist, strings, merged);
     return out;
 }
 
@@ -182,7 +202,7 @@ std::vector<std::uint32_t> evaluate_pattern(const db::FlatNetlist& netlist,
         return detected;
     }
     std::vector<sim::Logic4> values(netlist.net_count(), sim::Logic4::X);
-    seed_values(netlist, strings, candidate, values);
+    seed_values(netlist, strings, candidate.pattern, values);
     std::vector<sim::Fault> flat_faults;
     flat_faults.reserve(faults.size());
     for (const GradedFault& fault : faults) {
@@ -255,6 +275,200 @@ CompactResult compact_patterns(const db::FlatNetlist& netlist, const db::StringT
         if (alive[i] != 0) {
             result.patterns.push_back(std::move(work[i].pattern));
         }
+    }
+    std::stable_sort(result.patterns.begin(), result.patterns.end(),
+                     [](const Pattern& left, const Pattern& right) { return left.id < right.id; });
+    return result;
+}
+
+AbsorbOutcome absorb(const db::FlatNetlist& netlist, const db::StringTable& strings,
+                     const GradedFrame& frame, const MergeCandidate& candidate,
+                     const GradedFault& objective, const std::span<const GradedFault> faults,
+                     const atpg::PodemBudget& budget) {
+    AbsorbOutcome out;
+    out.candidate = candidate;
+    const Pattern& pattern = candidate.pattern;
+
+    // The pattern's fixed values become hard constraints for the search, and the
+    // PPIs it names are the free sources it may still set.
+    std::vector<db::CaseAssignment> constraints;
+    std::vector<NetId> ppi_nets;
+    for (const PatternPpi& entry : pattern.ppi) {
+        const NetId net = net_named(netlist, strings, entry.name);
+        if (net == db::kInvalidId) {
+            continue;
+        }
+        ppi_nets.push_back(net);
+        if (sim::logic4_known(entry.value)) {
+            constraints.push_back({net, entry.value == sim::Logic4::One});
+        }
+    }
+    for (const PatternDrive& entry : pattern.drive) {
+        const NetId net = net_named(netlist, strings, entry.name);
+        if (net == db::kInvalidId || !sim::logic4_known(entry.value)) {
+            continue;
+        }
+        constraints.push_back({net, entry.value == sim::Logic4::One});
+    }
+
+    const atpg::PodemResult search = atpg::run_podem(
+        netlist, objective.fault, frame.observation_nets, budget, constraints, ppi_nets);
+    if (search.status != atpg::PodemStatus::Detected) {
+        return out;
+    }
+
+    // Fold the search's newly specified values into the candidate; a value that
+    // disagrees with what the pattern already fixed makes the objective
+    // unabsorbable.
+    MergeCandidate trial = candidate;
+    bool agrees = true;
+    const auto fold = [&](auto& entries) {
+        for (auto& entry : entries) {
+            const NetId net = net_named(netlist, strings, entry.name);
+            if (net == db::kInvalidId || net >= search.values.size()) {
+                continue;
+            }
+            const atpg::Logic5 value = search.values[net];
+            if (!atpg::logic5_known(value)) {
+                continue;
+            }
+            const sim::Logic4 good = good_value(value);
+            if (!sim::logic4_known(good)) {
+                continue;
+            }
+            if (sim::logic4_known(entry.value)) {
+                if (entry.value != good) {
+                    agrees = false;
+                    return;
+                }
+            } else {
+                entry.value = good;
+            }
+        }
+    };
+    fold(trial.pattern.drive);
+    fold(trial.pattern.ppi);
+    if (!agrees) {
+        return out;
+    }
+
+    Pattern& absorbed = trial.pattern;
+    absorbed.covers.push_back(objective.id);
+    std::sort(absorbed.covers.begin(), absorbed.covers.end());
+    absorbed.covers.erase(std::unique(absorbed.covers.begin(), absorbed.covers.end()),
+                          absorbed.covers.end());
+    recompute_observations(netlist, strings, absorbed);
+
+    std::vector<GradedFault> covered;
+    for (const std::uint32_t id : absorbed.covers) {
+        if (const GradedFault* fault = fault_with_id(faults, id)) {
+            covered.push_back(*fault);
+        } else if (id == objective.id) {
+            covered.push_back(objective);
+        } else {
+            return out;
+        }
+    }
+    const std::vector<std::uint32_t> detected =
+        evaluate_pattern(netlist, strings, frame, trial, covered);
+    if (detected.size() != covered.size()) {
+        return out;
+    }
+
+    out.candidate = std::move(trial);
+    out.absorbed = true;
+    return out;
+}
+
+AbsorbResult absorb_patterns(const db::FlatNetlist& netlist, const db::StringTable& strings,
+                             const GradedFrame& frame, const std::span<const Pattern> patterns,
+                             const std::span<const GradedFault> faults,
+                             const atpg::PodemBudget& budget, const std::size_t objective_cap,
+                             const std::chrono::milliseconds time_cap) {
+    AbsorbResult result;
+    std::vector<MergeCandidate> work;
+    work.reserve(patterns.size());
+    for (const Pattern& pattern : patterns) {
+        work.push_back(MergeCandidate{pattern});
+    }
+
+    // Objective faults in fault-id order, independent of the order the caller's
+    // span gives them.
+    std::vector<const GradedFault*> objectives;
+    objectives.reserve(faults.size());
+    for (const GradedFault& fault : faults) {
+        objectives.push_back(&fault);
+    }
+    std::stable_sort(
+        objectives.begin(), objectives.end(),
+        [](const GradedFault* left, const GradedFault* right) { return left->id < right->id; });
+
+    std::stable_sort(work.begin(), work.end(),
+                     [](const MergeCandidate& left, const MergeCandidate& right) {
+                         return left.pattern.id < right.pattern.id;
+                     });
+
+    // `covered` is what the patterns finalised so far prove. A pattern tries to
+    // absorb the detected faults no earlier pattern covers and it does not cover
+    // itself; after the pattern's pass, its every covered fault that no earlier
+    // pattern covers keeps it alive, otherwise it is redundant and is dropped.
+    std::vector<std::uint32_t> covered;
+    const auto is_covered = [&](const std::uint32_t id) {
+        return std::binary_search(covered.begin(), covered.end(), id);
+    };
+    const auto add_covered = [&](const std::vector<std::uint32_t>& ids) {
+        covered.insert(covered.end(), ids.begin(), ids.end());
+        std::sort(covered.begin(), covered.end());
+        covered.erase(std::unique(covered.begin(), covered.end()), covered.end());
+    };
+
+    const auto start = std::chrono::steady_clock::now();
+    bool stopped = false;
+    for (MergeCandidate& candidate : work) {
+        if (!stopped) {
+            std::size_t attempted = 0;
+            for (const GradedFault* objective : objectives) {
+                if (attempted >= objective_cap) {
+                    break;
+                }
+                if (time_cap.count() <= 0 || std::chrono::steady_clock::now() - start >= time_cap) {
+                    stopped = true;
+                    break;
+                }
+                if (is_covered(objective->id) ||
+                    std::find(candidate.pattern.covers.begin(), candidate.pattern.covers.end(),
+                              objective->id) != candidate.pattern.covers.end()) {
+                    continue;
+                }
+                ++attempted;
+                // Bound the search by the wall-clock time left in the pass, so one
+                // objective cannot spend the whole cap on its own.
+                atpg::PodemBudget call_budget = budget;
+                const auto remaining =
+                    time_cap - std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::steady_clock::now() - start);
+                const std::uint64_t remaining_ms =
+                    remaining.count() > 0 ? static_cast<std::uint64_t>(remaining.count()) : 1;
+                if (call_budget.max_time_ms == 0 || call_budget.max_time_ms > remaining_ms) {
+                    call_budget.max_time_ms = remaining_ms;
+                }
+                AbsorbOutcome outcome =
+                    absorb(netlist, strings, frame, candidate, *objective, faults, call_budget);
+                if (!outcome.absorbed) {
+                    continue;
+                }
+                candidate = std::move(outcome.candidate);
+                ++result.absorbed;
+            }
+        }
+        const Pattern& pattern = candidate.pattern;
+        const bool redundant = std::all_of(pattern.covers.begin(), pattern.covers.end(),
+                                           [&](const std::uint32_t id) { return is_covered(id); });
+        if (redundant) {
+            continue;
+        }
+        add_covered(pattern.covers);
+        result.patterns.push_back(pattern);
     }
     std::stable_sort(result.patterns.begin(), result.patterns.end(),
                      [](const Pattern& left, const Pattern& right) { return left.id < right.id; });

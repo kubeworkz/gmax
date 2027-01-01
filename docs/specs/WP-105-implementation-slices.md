@@ -209,7 +209,11 @@ frame's own lists rather than re-deriving them, and the unit test's "every
 covered fault and none outside" pins it so a too-permissive evaluator cannot
 hide.
 
-## 4. Slice 3 — Dynamic compaction (2 ew)
+## 4. Slice 3 — Dynamic compaction (2 ew) — **DONE**
+
+- Status: **done** in the working tree on `feat/dft-atpg-combined`; not yet
+  committed. The change landed the absorb pass, its unit and process tests, and
+  the gate pack re-pin described below.
 
 **What lands.** `absorb(candidate, faults)` in `compact.cpp`, run after the
 merge pass:
