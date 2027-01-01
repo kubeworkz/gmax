@@ -146,7 +146,11 @@ moves.
 Record the byte count in the commit body; if it is a problem, the answer is
 WP-106's IR, not suppressing the record here.
 
-## 3. Slice 2 — Greedy merge with re-grade (2.5 ew)
+## 3. Slice 2 — Greedy merge with re-grade (2.5 ew) — **DONE**
+
+- Status: **done** in commit `d0f9584` on `feat/dft-atpg-combined`; that commit
+  landed the merge pass, its unit and process tests, and the gate pack re-pin
+  described below.
 
 **What lands.** `src/core/pattern/compact.h/.cpp`, plus the call in `run_atpg`:
 
