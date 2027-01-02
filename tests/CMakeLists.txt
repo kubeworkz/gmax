@@ -53,6 +53,15 @@ add_test(NAME cli.run-atpg
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-run-atpg
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/run_atpg.cmake)
 
+# WP-2xx full-design ATPG over an attached SRAM, compression, transition-delay
+# launch/capture clocking, WGL/tester export, fault simulation and uncovered list.
+add_test(NAME cli.atpg-extensions
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:full_design_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-atpg-extensions
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/atpg_extensions.cmake)
+
 # ADR-013 section 4: a procedure the run cannot apply refuses the run with exit 2,
 # no fault count, no report and an untouched database. Condition 5 is the clock-level
 # exclusion emptying the procedure; condition 2 stays silent until the scan model can

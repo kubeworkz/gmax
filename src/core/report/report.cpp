@@ -374,6 +374,26 @@ std::string manifest_json(const RunManifest& manifest) {
             << hex32(manifest.stil_hash)
             << "\",\"algorithm\":\"crc32\",\"count\":" << manifest.stil_count << '}';
     }
+    if (!manifest.wgl_path.empty()) {
+        out << ",\"wgl\":{\"path\":" << json_string(manifest.wgl_path) << ",\"hash\":\""
+            << hex32(manifest.wgl_hash) << "\",\"algorithm\":\"crc32\"}";
+    }
+    if (!manifest.tester_path.empty()) {
+        out << ",\"tester\":{\"path\":" << json_string(manifest.tester_path) << ",\"hash\":\""
+            << hex32(manifest.tester_hash) << "\",\"algorithm\":\"crc32\"}";
+    }
+    if (!manifest.faultsim_path.empty()) {
+        out << ",\"fault_simulation\":{\"path\":" << json_string(manifest.faultsim_path)
+            << ",\"hash\":\"" << hex32(manifest.faultsim_hash) << "\",\"algorithm\":\"crc32\"}";
+    }
+    if (!manifest.uncovered_path.empty()) {
+        out << ",\"uncovered\":{\"path\":" << json_string(manifest.uncovered_path) << ",\"hash\":\""
+            << hex32(manifest.uncovered_hash) << "\",\"algorithm\":\"crc32\"}";
+    }
+    if (!manifest.compression_path.empty()) {
+        out << ",\"compression\":{\"path\":" << json_string(manifest.compression_path)
+            << ",\"hash\":\"" << hex32(manifest.compression_hash) << "\",\"algorithm\":\"crc32\"}";
+    }
     out << ",\"options\":{\"max_backtracks\":" << manifest.budget.max_backtracks
         << ",\"max_time_ms\":" << manifest.budget.max_time_ms << ",\"threads\":" << manifest.threads
         << ",\"seed\":0}";

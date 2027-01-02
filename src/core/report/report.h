@@ -155,6 +155,18 @@ struct RunManifest {
     std::string stil_path;
     std::uint32_t stil_hash = 0;
     std::size_t stil_count = 0;
+    // WP-211/WP-215 plus FSIM: full pattern exports, independent fault
+    // simulation report, uncovered-fault list and optional compression report.
+    std::string wgl_path;
+    std::uint32_t wgl_hash = 0;
+    std::string tester_path;
+    std::uint32_t tester_hash = 0;
+    std::string faultsim_path;
+    std::uint32_t faultsim_hash = 0;
+    std::string uncovered_path;
+    std::uint32_t uncovered_hash = 0;
+    std::string compression_path;
+    std::uint32_t compression_hash = 0;
     // ADR-012: constraints are an input to the run, with their own hash and the
     // provenance path of the SDC that produced them.
     std::string constraints_path;

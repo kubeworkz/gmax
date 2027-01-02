@@ -117,7 +117,8 @@ class PodemSearch {
             } else if (netlist_.driver[net] != db::kPrimaryInput &&
                        netlist_.driver[net] != db::kInvalidId &&
                        netlist_.driver[net] < netlist_.gate_count() &&
-                       netlist_.type[netlist_.driver[net]] == db::GateType::ScanCell) {
+                       (netlist_.type[netlist_.driver[net]] == db::GateType::ScanCell ||
+                        netlist_.type[netlist_.driver[net]] == db::GateType::Memory)) {
                 ppi_[net] = 1;
             }
         }

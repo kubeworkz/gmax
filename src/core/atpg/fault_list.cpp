@@ -43,6 +43,19 @@ class DisjointSet {
 }  // namespace
 
 std::vector<db::NetId> stuck_at_fault_sites(const db::FlatNetlist& netlist) {
+    // A MEMORY gate's fanin 0 is its static clock pin. Clock pins are not logic
+    // fault sites; the SRAM array and its clocking are covered by the memory
+    // path and reported as MEMORY_ARRAY exclusions.
+    std::vector<std::uint8_t> memory_clock(netlist.net_count(), 0);
+    for (db::GateId gate = 0; gate < netlist.gate_count(); ++gate) {
+        if (netlist.type[gate] == db::GateType::Memory &&
+            netlist.fanin_begin[gate] < netlist.fanin_begin[gate + 1]) {
+            const db::NetId clock_net = netlist.fanins[netlist.fanin_begin[gate]];
+            if (clock_net < memory_clock.size()) {
+                memory_clock[clock_net] = 1;
+            }
+        }
+    }
     std::vector<db::NetId> sites;
     sites.reserve(netlist.net_count());
     for (db::NetId net = 0; net < netlist.net_count(); ++net) {
@@ -52,6 +65,9 @@ std::vector<db::NetId> stuck_at_fault_sites(const db::FlatNetlist& netlist) {
         }
         if (driver != db::kPrimaryInput &&
             (driver >= netlist.gate_count() || is_tie(netlist, driver))) {
+            continue;
+        }
+        if (memory_clock[net] != 0) {
             continue;
         }
         sites.push_back(net);

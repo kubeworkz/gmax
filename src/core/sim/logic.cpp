@@ -266,7 +266,7 @@ LogicWord eval_gate(const db::GateType type, const std::span<const LogicWord> fa
 
 namespace {
 
-template <typename Value>
+template <typename Value, bool PreserveMemory>
 db::Status evaluate_impl(const db::FlatNetlist& netlist, const std::span<Value> values) {
     const std::size_t gates = netlist.gate_count();
     if (netlist.fanin_begin.size() != gates + 1 || netlist.out_net.size() != gates ||
@@ -293,7 +293,7 @@ db::Status evaluate_impl(const db::FlatNetlist& netlist, const std::span<Value> 
     std::vector<Value> fanin_values;
     for (const db::GateId gate : order) {
         const db::GateType type = netlist.type[gate];
-        if (is_source_or_state(type)) {
+        if (is_source_or_state(type) || (PreserveMemory && type == db::GateType::Memory)) {
             continue;
         }
         const std::uint32_t begin = netlist.fanin_begin[gate];
@@ -319,8 +319,11 @@ db::Status evaluate_impl(const db::FlatNetlist& netlist, const std::span<Value> 
                                                "net " + std::to_string(net) +
                                                    " names an invalid driver");
                 }
-                if (!is_source_or_state(netlist.type[driver]) &&
-                    netlist.level[driver] >= netlist.level[gate]) {
+                const db::GateType driver_type = netlist.type[driver];
+                const bool source_or_state =
+                    is_source_or_state(driver_type) ||
+                    (PreserveMemory && driver_type == db::GateType::Memory);
+                if (!source_or_state && netlist.level[driver] >= netlist.level[gate]) {
                     return db::Status::failure(db::Error::CycleDetected,
                                                "gate " + std::to_string(gate) +
                                                    " depends on gate " + std::to_string(driver) +
@@ -347,11 +350,16 @@ db::Status evaluate_impl(const db::FlatNetlist& netlist, const std::span<Value> 
 }  // namespace
 
 db::Status evaluate(const db::FlatNetlist& netlist, const std::span<Logic4> values) {
-    return evaluate_impl(netlist, values);
+    return evaluate_impl<Logic4, false>(netlist, values);
 }
 
 db::Status evaluate(const db::FlatNetlist& netlist, const std::span<LogicWord> values) {
-    return evaluate_impl(netlist, values);
+    return evaluate_impl<LogicWord, false>(netlist, values);
+}
+
+db::Status evaluate_preserving_memory(const db::FlatNetlist& netlist,
+                                      const std::span<Logic4> values) {
+    return evaluate_impl<Logic4, true>(netlist, values);
 }
 
 }  // namespace gmax::sim

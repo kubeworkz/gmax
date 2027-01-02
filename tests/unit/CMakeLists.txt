@@ -381,3 +381,37 @@ target_link_libraries(bscan_insert_test PRIVATE gmax_core)
 gmax_set_warnings(bscan_insert_test)
 gmax_set_sanitizers(bscan_insert_test)
 add_test(NAME bscan_insert COMMAND bscan_insert_test)
+
+add_executable(transition_test
+  transition_test.cpp)
+target_link_libraries(transition_test PRIVATE gmax_core)
+gmax_set_warnings(transition_test)
+gmax_set_sanitizers(transition_test)
+add_test(NAME transition COMMAND transition_test)
+
+add_executable(compress_test
+  compress_test.cpp)
+target_link_libraries(compress_test PRIVATE gmax_core)
+gmax_set_warnings(compress_test)
+gmax_set_sanitizers(compress_test)
+add_test(NAME compress COMMAND compress_test)
+
+add_executable(pattern_writer_test
+  pattern_writer_test.cpp)
+target_link_libraries(pattern_writer_test PRIVATE gmax_core)
+gmax_set_warnings(pattern_writer_test)
+gmax_set_sanitizers(pattern_writer_test)
+add_test(NAME pattern_writer COMMAND pattern_writer_test)
+
+add_executable(fault_report_test
+  fault_report_test.cpp)
+target_link_libraries(fault_report_test PRIVATE gmax_core)
+gmax_set_warnings(fault_report_test)
+gmax_set_sanitizers(fault_report_test)
+add_test(NAME fault_report COMMAND fault_report_test)
+
+add_executable(full_design_fixture
+  full_design_fixture.cpp)
+target_link_libraries(full_design_fixture PRIVATE gmax_core)
+gmax_set_warnings(full_design_fixture)
+gmax_set_sanitizers(full_design_fixture)

@@ -59,4 +59,10 @@ LogicWord eval_gate(db::GateType type, std::span<const LogicWord> fanins);
 db::Status evaluate(const db::FlatNetlist& netlist, std::span<Logic4> values);
 db::Status evaluate(const db::FlatNetlist& netlist, std::span<LogicWord> values);
 
+// Fault-simulation and memory-cut replay helper: evaluates combinational gates
+// in level order and leaves seeded MEMORY outputs untouched instead of forcing
+// them to X, so ATPG cut-point pseudo-inputs reach downstream logic. Public
+// evaluate() keeps the opaque-boundary behavior.
+db::Status evaluate_preserving_memory(const db::FlatNetlist& netlist, std::span<Logic4> values);
+
 }  // namespace gmax::sim

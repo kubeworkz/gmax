@@ -110,10 +110,19 @@ WP-511 makes SRAM macro instances leave `BLACKBOX` in the design database:
   `evaluate()` has no edge semantics. Writes and injected faults persist across
   `evaluate()` calls. A `MEMORY` gate without a bound model and every `BLACKBOX`
   gate still return X.
-- Plain `sim::evaluate()` and ATPG keep treating `MEMORY` as an opaque boundary
-  like `BLACKBOX`: its output is X and it is not a combinational gate. Scan DRC
-  boundary handling includes it, while the black-box-specific rules DFT007 and
-  DFT018 stay keyed to `BLACKBOX` because the macro now has a behavioural model.
+- Plain `sim::evaluate()` keeps treating `MEMORY` as an opaque boundary: its
+  output is X and it is not a combinational gate. Scan DRC boundary handling
+  includes it, while the black-box-specific rules DFT007 and DFT018 stay keyed
+  to `BLACKBOX` because the macro now has a behavioural model. Fault simulation
+  and memory-cut ATPG replay use `sim::evaluate_preserving_memory()` to keep
+  seeded read-data pseudo-inputs instead of overwriting them with X.
+- ATPG uses the memory cut model (`src/core/atpg/memory_cut.*`). Each `MEMORY`
+  gate's read-data output is a controllable pseudo-primary input; its non-clock
+  input pins are pseudo-primary outputs; and the macro's clock pin is excluded
+  from the stuck-at and transition fault sites. The SRAM array is excluded from
+  logic fault sites and reported as `MEMORY_ARRAY` with the macro bit-cell count.
+  Independent pattern fault simulation seeds the same read-data pseudo-inputs
+  and observes the same pins.
 
 `gmax read_macro <macro.json> [--design <in.dfdb> --output <out.dfdb>]` prints
 the macro name, shape and pins. With both options it attaches the metadata and

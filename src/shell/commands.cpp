@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -23,12 +24,15 @@
 
 #include "core/atpg/fault_file.h"
 #include "core/atpg/fault_list.h"
+#include "core/atpg/memory_cut.h"
 #include "core/atpg/podem.h"
 #include "core/atpg/sat.h"
+#include "core/atpg/transition.h"
 #include "core/bist/collar.h"
 #include "core/bist/controller.h"
 #include "core/bist/march.h"
 #include "core/bist/sram.h"
+#include "core/compress/compress.h"
 #include "core/db/constraints.h"
 #include "core/db/crc32.h"
 #include "core/db/db.h"
@@ -53,8 +57,11 @@
 #include "core/pattern/ir_build.h"
 #include "core/pattern/pattern.h"
 #include "core/pattern/stil.h"
+#include "core/pattern/tester.h"
+#include "core/pattern/wgl.h"
 #include "core/report/report.h"
 #include "core/sim/fault.h"
+#include "core/sim/fault_report.h"
 #include "core/version.h"
 #include "shell/bscan_commands.h"
 #include "shell/cli.h"
@@ -148,6 +155,28 @@ std::string net_name(const db::DesignDb& database, const db::NetId net) {
         return {};
     }
     return std::string(database.strings().at(flat.name_id[net]));
+}
+
+std::string json_quote(const std::string_view text) {
+    std::string out;
+    out.push_back('"');
+    for (const char raw : text) {
+        const auto c = static_cast<unsigned char>(raw);
+        if (c == '"' || c == '\\') {
+            out.push_back('\\');
+        }
+        if (c == '\n') {
+            out += "\\n";
+        } else if (c == '\r') {
+            out += "\\r";
+        } else if (c == '\t') {
+            out += "\\t";
+        } else {
+            out.push_back(raw);
+        }
+    }
+    out.push_back('"');
+    return out;
 }
 
 bool parse_u64(const std::string& text, std::uint64_t& value) {
@@ -307,10 +336,14 @@ ExitCode write_faults_handler(const Invocation& invocation, std::ostream& out, s
     }
 
     std::string primary_output_error;
-    const std::vector<db::NetId> observables = primary_outputs(database, primary_output_error);
+    std::vector<db::NetId> observables = primary_outputs(database, primary_output_error);
     if (!primary_output_error.empty()) {
         err << "gmax: " << primary_output_error << "\n";
         return ExitCode::Design;
+    }
+    const atpg::MemoryCut memory_cut = atpg::find_memory_cut(database.flat(), database.memories());
+    for (const db::NetId net : memory_cut.pin_observables) {
+        observables.push_back(net);
     }
 
     const db::FlatNetlist& flat = database.flat();
@@ -325,6 +358,11 @@ ExitCode write_faults_handler(const Invocation& invocation, std::ostream& out, s
     out << "wrote '" << output_path << "'\n";
     out << "raw faults: " << raw.size() << "\n";
     out << "collapsed faults: " << collapsed.collapsed_count() << "\n";
+    if (memory_cut.memory_gates != 0) {
+        out << "memory gates: " << memory_cut.memory_gates << "\n";
+        out << "memory array excluded: " << memory_cut.memory_array_bits
+            << " bits (MEMORY_ARRAY)\n";
+    }
     return ExitCode::Success;
 }
 
@@ -584,10 +622,17 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
     }
 
     std::string primary_output_error;
-    const std::vector<db::NetId> observables = primary_outputs(database, primary_output_error);
+    std::vector<db::NetId> observables = primary_outputs(database, primary_output_error);
     if (!primary_output_error.empty()) {
         err << "gmax: " << primary_output_error << "\n";
         return ExitCode::Design;
+    }
+    // WP-511: an attached SRAM is a virtual scan boundary for ATPG, not an
+    // opaque X source. Its read-data net is a controllable PPI and its non-clock
+    // input pins are observable PPOs.
+    const atpg::MemoryCut memory_cut = atpg::find_memory_cut(database.flat(), database.memories());
+    for (const db::NetId net : memory_cut.pin_observables) {
+        observables.push_back(net);
     }
 
     // ADR-013 section 4: a procedure the run cannot apply refuses it here,
@@ -747,6 +792,10 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
                 ppi_nets.push_back(ppi.q_net);
             }
         }
+    }
+    for (const db::NetId net : memory_cut.read_data) {
+        ppi_nets.push_back(net);
+        all_ppi_nets.push_back(net);
     }
     // ADR-013 section 2: the domains a non-final cycle declares masked, in the order
     // the patterns report them. A masked domain is what the mask does now: it is X in
@@ -1130,6 +1179,15 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
                                                     !database.constraints().false_paths.empty());
     coverage.budget = budget;
     coverage.summary = summary;
+    std::vector<std::string> fault_reasons;
+    fault_reasons.reserve(outcomes.size());
+    for (const report::FaultOutcome& outcome : outcomes) {
+        if (outcome.masked) {
+            fault_reasons.emplace_back("masked");
+        } else {
+            fault_reasons.emplace_back(atpg::podem_status_name(outcome.status));
+        }
+    }
     coverage.faults = std::move(outcomes);
     const std::string coverage_text = report::coverage_json(coverage);
 
@@ -1169,26 +1227,258 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
                 << "': " << patterns_status.message() << "\n";
             return ExitCode::Design;
         }
-        if (mask_applied) {
-            // WP-106: export the masked run's recorded set through the canonical
-            // pattern IR and the STIL 1.1 writer. The IR consumes the frame sequence
-            // the run graded, so the STIL file carries the scan structures, timing
-            // sets, cycles and per-pattern frames beside the JSON report.
-            const pattern::PatternIr ir = pattern::build_pattern_ir(
-                database, capture_procedure, chain_map, frames, pattern_set, faults.collapsed);
-            std::string ir_error;
-            if (!pattern::valid_ir(ir, ir_error)) {
-                err << "gmax: cannot write pattern STIL: " << ir_error << "\n";
+        // WP-106/WP-211/WP-215: every run exports the recorded set through the
+        // canonical pattern IR: STIL, full WGL and the tester cycle/timing writer.
+        const pattern::PatternIr ir = pattern::build_pattern_ir(
+            database, capture_procedure, chain_map, frames, pattern_set, faults.collapsed);
+        std::string ir_error;
+        if (!pattern::valid_ir(ir, ir_error)) {
+            err << "gmax: cannot write pattern export: " << ir_error << "\n";
+            return ExitCode::Design;
+        }
+        stil_path = std::filesystem::path(report_directory) / "patterns.stil";
+        stil_text = pattern::write_stil(ir);
+        const db::Status stil_status = report::write_text(stil_path.string(), stil_text);
+        if (!stil_status.ok()) {
+            err << "gmax: cannot write pattern STIL '" << stil_path.string()
+                << "': " << stil_status.message() << "\n";
+            return ExitCode::Design;
+        }
+        const std::filesystem::path wgl_path =
+            std::filesystem::path(report_directory) / "patterns.wgl";
+        const std::string wgl_text = pattern::write_wgl(ir, {database.design().top});
+        const db::Status wgl_status = report::write_text(wgl_path.string(), wgl_text);
+        if (!wgl_status.ok()) {
+            err << "gmax: cannot write pattern WGL '" << wgl_path.string()
+                << "': " << wgl_status.message() << "\n";
+            return ExitCode::Design;
+        }
+        const std::filesystem::path tester_path =
+            std::filesystem::path(report_directory) / "patterns.tester";
+        const std::string tester_text = pattern::write_tester_cycles(ir);
+        const db::Status tester_status = report::write_text(tester_path.string(), tester_text);
+        if (!tester_status.ok()) {
+            err << "gmax: cannot write tester cycles '" << tester_path.string()
+                << "': " << tester_status.message() << "\n";
+            return ExitCode::Design;
+        }
+
+        // Independent fault simulation over the exported patterns, plus the
+        // uncovered-fault list with each fault's ATPG reason.
+        sim::FaultSimulationReport faultsim =
+            sim::simulate_patterns(database.flat(), database.strings(), capture_observables,
+                                   pattern_set, faults.collapsed, fault_reasons);
+        faultsim.design = database.design().top;
+        const std::filesystem::path faultsim_path =
+            std::filesystem::path(report_directory) / "faultsim.json";
+        const std::string faultsim_text = sim::fault_simulation_json(faultsim);
+        const db::Status faultsim_status =
+            report::write_text(faultsim_path.string(), faultsim_text);
+        if (!faultsim_status.ok()) {
+            err << "gmax: cannot write fault simulation report '" << faultsim_path.string()
+                << "': " << faultsim_status.message() << "\n";
+            return ExitCode::Design;
+        }
+        const std::filesystem::path uncovered_path =
+            std::filesystem::path(report_directory) / "uncovered.txt";
+        const std::string uncovered_text = sim::uncovered_faults_text(faultsim);
+        const db::Status uncovered_status =
+            report::write_text(uncovered_path.string(), uncovered_text);
+        if (!uncovered_status.ok()) {
+            err << "gmax: cannot write uncovered faults '" << uncovered_path.string()
+                << "': " << uncovered_status.message() << "\n";
+            return ExitCode::Design;
+        }
+
+        // Test compression: build or ingest a network and report compressed
+        // channels and compacted outputs over the exported IR.
+        std::filesystem::path compression_path;
+        std::string compression_text;
+        if (const OptionValue* compression_option = find_option(invocation, "compression")) {
+            compress::CompressionNetwork network;
+            std::string network_error;
+            if (compression_option->value == "illinois" || compression_option->value == "xor") {
+                compress::CompressionConfig config;
+                config.kind = compression_option->value == "illinois"
+                                  ? compress::CompressionKind::Illinois
+                                  : compress::CompressionKind::Xor;
+                config.chains =
+                    static_cast<std::uint32_t>(std::max<std::size_t>(ir.scan_chains.size(), 1));
+                config.channels = 1;
+                if (const OptionValue* channels = find_option(invocation, "compression-channels")) {
+                    std::uint64_t value = 0;
+                    if (!parse_u64(channels->value, value) || value == 0 || value > 4096) {
+                        err << "gmax: invalid --compression-channels '" << channels->value << "'\n";
+                        return ExitCode::Usage;
+                    }
+                    config.channels = static_cast<std::uint32_t>(value);
+                }
+                config.outputs = 1;
+                if (const OptionValue* outputs = find_option(invocation, "compression-outputs")) {
+                    std::uint64_t value = 0;
+                    if (!parse_u64(outputs->value, value) || value == 0 || value > 4096) {
+                        err << "gmax: invalid --compression-outputs '" << outputs->value << "'\n";
+                        return ExitCode::Usage;
+                    }
+                    config.outputs = static_cast<std::uint32_t>(value);
+                }
+                config.name = database.design().top;
+                network = compress::build_network(config);
+            } else {
+                std::ifstream file(compression_option->value, std::ios::binary);
+                if (!file) {
+                    err << "gmax: cannot read compression network '" << compression_option->value
+                        << "'\n";
+                    return ExitCode::Design;
+                }
+                std::ostringstream buffer;
+                buffer << file.rdbuf();
+                if (!compress::read_network_json(buffer.str(), network, network_error)) {
+                    err << "gmax: invalid compression network '" << compression_option->value
+                        << "': " << network_error << "\n";
+                    return ExitCode::Design;
+                }
+            }
+            std::ostringstream json;
+            json << "{\"schema\":\"gmax-compression-1\",\"network\":"
+                 << compress::write_network_json(network) << ",\"patterns\":[";
+            std::size_t compressed_ok = 0;
+            for (std::size_t p = 0; p < ir.patterns.size(); ++p) {
+                if (p != 0) {
+                    json << ',';
+                }
+                const pattern::IrPattern& item = ir.patterns[p];
+                const std::uint32_t chains = network.chains;
+                std::uint32_t length = 1;
+                std::vector<std::vector<std::uint8_t>> chain_in(chains,
+                                                                std::vector<std::uint8_t>(1, 0));
+                std::vector<std::vector<std::uint8_t>> chain_out(chains,
+                                                                 std::vector<std::uint8_t>(1, 2));
+                bool used_frames = false;
+                if (ir.scan_chains.size() == chains && !item.frames.empty()) {
+                    std::uint32_t cells = 0;
+                    for (const pattern::ScanChain& chain : ir.scan_chains) {
+                        cells = std::max<std::uint32_t>(
+                            cells, static_cast<std::uint32_t>(chain.cells.size()));
+                    }
+                    length = std::max<std::uint32_t>(cells, 1);
+                    chain_in.assign(chains, std::vector<std::uint8_t>(length, 0));
+                    chain_out.assign(chains, std::vector<std::uint8_t>(length, 2));
+                    for (const pattern::ScanFrame& frame : item.frames) {
+                        if (frame.phase == pattern::FramePhase::Load) {
+                            for (std::size_t chain = 0; chain < ir.scan_chains.size(); ++chain) {
+                                for (std::size_t bit = 0;
+                                     bit < ir.scan_chains[chain].cells.size() && bit < length;
+                                     ++bit) {
+                                    for (std::size_t b = 0; b < frame.bits.size(); ++b) {
+                                        if (frame.bits[b] != ir.scan_chains[chain].cells[bit]) {
+                                            continue;
+                                        }
+                                        const bool masked =
+                                            b < frame.mask.size() && frame.mask[b] != 0;
+                                        if (!masked && b < frame.values.size() &&
+                                            frame.values[b] == sim::Logic4::One) {
+                                            chain_in[chain][bit] = 1;
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                            used_frames = true;
+                        } else if (frame.phase == pattern::FramePhase::Unload) {
+                            for (std::size_t chain = 0; chain < ir.scan_chains.size(); ++chain) {
+                                for (std::size_t bit = 0;
+                                     bit < ir.scan_chains[chain].cells.size() && bit < length;
+                                     ++bit) {
+                                    for (std::size_t b = 0; b < frame.bits.size(); ++b) {
+                                        if (frame.bits[b] != ir.scan_chains[chain].cells[bit]) {
+                                            continue;
+                                        }
+                                        const bool masked =
+                                            b < frame.mask.size() && frame.mask[b] != 0;
+                                        if (!masked && b < frame.values.size() &&
+                                            frame.values[b] == sim::Logic4::One) {
+                                            chain_out[chain][bit] = 1;
+                                        } else if (!masked && b < frame.values.size() &&
+                                                   frame.values[b] == sim::Logic4::Zero) {
+                                            chain_out[chain][bit] = 0;
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!used_frames) {
+                    chain_in.assign(chains, std::vector<std::uint8_t>(1, 0));
+                    chain_out.assign(chains, std::vector<std::uint8_t>(1, 2));
+                    if (!item.cycles.empty()) {
+                        for (std::size_t index = 0;
+                             index < item.cycles.front().drive.size() && index < ir.signals.size();
+                             ++index) {
+                            const std::uint8_t value =
+                                item.cycles.front().drive[index] == sim::Logic4::One ? 1 : 0;
+                            if (index < chains) {
+                                chain_in[index][0] = value;
+                            }
+                        }
+                    }
+                }
+                compress::CompressedVector vector;
+                std::string compress_error;
+                const bool encoded =
+                    compress::compress_inputs(network, chain_in, length, vector, compress_error);
+                std::vector<std::uint8_t> expect;
+                std::vector<std::uint8_t> mask;
+                std::string compact_error;
+                const bool compacted =
+                    encoded && compress::compact_outputs(network, chain_out, length, expect, mask,
+                                                         compact_error);
+                json << "{\"id\":" << item.id << ",\"input_bits\":" << chains * length
+                     << ",\"channel_bits\":" << network.channels * length << ",\"status\":\"";
+                if (compacted) {
+                    ++compressed_ok;
+                    json << "compressed\",\"channels\":[";
+                    for (std::size_t i = 0; i < vector.channels.size(); ++i) {
+                        if (i != 0) {
+                            json << ',';
+                        }
+                        json << static_cast<int>(vector.channels[i]);
+                    }
+                    json << "],\"expect\":[";
+                    for (std::size_t i = 0; i < expect.size(); ++i) {
+                        if (i != 0) {
+                            json << ',';
+                        }
+                        json << static_cast<int>(expect[i]);
+                    }
+                    json << "],\"mask\":[";
+                    for (std::size_t i = 0; i < mask.size(); ++i) {
+                        if (i != 0) {
+                            json << ',';
+                        }
+                        json << static_cast<int>(mask[i]);
+                    }
+                    json << "]}";
+                } else {
+                    json << (encoded ? "compact-error" : "encode-error")
+                         << "\",\"detail\":" << json_quote(encoded ? compact_error : compress_error)
+                         << '}';
+                }
+            }
+            json << "],\"compressed\":" << compressed_ok << ",\"total\":" << ir.patterns.size()
+                 << '}';
+            compression_path = std::filesystem::path(report_directory) / "compression.json";
+            compression_text = json.str();
+            const db::Status compression_status =
+                report::write_text(compression_path.string(), compression_text);
+            if (!compression_status.ok()) {
+                err << "gmax: cannot write compression report '" << compression_path.string()
+                    << "': " << compression_status.message() << "\n";
                 return ExitCode::Design;
             }
-            stil_path = std::filesystem::path(report_directory) / "patterns.stil";
-            stil_text = pattern::write_stil(ir);
-            const db::Status stil_status = report::write_text(stil_path.string(), stil_text);
-            if (!stil_status.ok()) {
-                err << "gmax: cannot write pattern STIL '" << stil_path.string()
-                    << "': " << stil_status.message() << "\n";
-                return ExitCode::Design;
-            }
+            out << "compressed patterns: " << compressed_ok << '/' << ir.patterns.size() << "\n";
         }
 
         report::RunManifest manifest;
@@ -1208,6 +1498,18 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
             manifest.stil_path = stil_path.string();
             manifest.stil_hash = db::crc32(stil_text);
             manifest.stil_count = pattern_set.patterns.size();
+        }
+        manifest.wgl_path = wgl_path.string();
+        manifest.wgl_hash = db::crc32(wgl_text);
+        manifest.tester_path = tester_path.string();
+        manifest.tester_hash = db::crc32(tester_text);
+        manifest.faultsim_path = faultsim_path.string();
+        manifest.faultsim_hash = db::crc32(faultsim_text);
+        manifest.uncovered_path = uncovered_path.string();
+        manifest.uncovered_hash = db::crc32(uncovered_text);
+        if (!compression_path.empty()) {
+            manifest.compression_path = compression_path.string();
+            manifest.compression_hash = db::crc32(compression_text);
         }
         // ADR-012: constraints are a run input with their own identity. The SDC
         // path is provenance only and is never part of the hash.
@@ -1234,6 +1536,15 @@ ExitCode run_atpg_handler(const Invocation& invocation, std::ostream& out, std::
         out << "pattern report: '" << patterns_path.generic_string() << "'" << "\n";
         if (!stil_path.empty()) {
             out << "pattern STIL: '" << stil_path.generic_string() << "'" << "\n";
+        }
+        out << "pattern WGL: '" << wgl_path.generic_string() << "'\n";
+        out << "tester cycles: '" << tester_path.generic_string() << "'\n";
+        out << "fault simulation: '" << faultsim_path.generic_string() << "' detected "
+            << faultsim.detected_faults << '/' << faultsim.total_faults << "\n";
+        out << "uncovered faults: '" << uncovered_path.generic_string() << "' count "
+            << faultsim.uncovered.size() << "\n";
+        if (!compression_path.empty()) {
+            out << "compression report: '" << compression_path.generic_string() << "'\n";
         }
         out << "coverage report: '" << coverage_path.generic_string() << "'\n";
         out << "run manifest: '" << manifest_path.generic_string() << "'\n";
@@ -2149,6 +2460,388 @@ ExitCode read_macro_handler(const Invocation& invocation, std::ostream& out, std
     return ExitCode::Success;
 }
 
+ExitCode run_transition_atpg_handler(const Invocation& invocation, std::ostream& out,
+                                     std::ostream& err) {
+    const std::vector<std::string>& positionals = invocation.positionals;
+    const std::string& design_path = positionals[0];
+    const bool write_reports = positionals.size() > 1;
+    const std::string report_directory = write_reports ? positionals[1] : std::string();
+
+    atpg::LaunchMode mode = atpg::LaunchMode::Loc;
+    std::string clock_name;
+    double period = 10.0;
+    std::size_t max_conflicts = 1000000;
+    std::uint64_t max_time_ms = 0;
+    std::size_t threads = 0;
+    std::string threads_error;
+    if (!parse_threads(invocation, threads, threads_error)) {
+        err << "gmax: " << threads_error << "\n";
+        return ExitCode::Usage;
+    }
+    if (threads == 0) {
+        threads = std::thread::hardware_concurrency();
+        if (threads == 0) {
+            threads = 1;
+        }
+        threads = std::min(threads, kMaxThreads);
+    }
+    if (const OptionValue* option = find_option(invocation, "mode")) {
+        if (option->value == "loc") {
+            mode = atpg::LaunchMode::Loc;
+        } else if (option->value == "los") {
+            mode = atpg::LaunchMode::Los;
+        } else {
+            err << "gmax: invalid --mode '" << option->value << "', expected loc or los\n";
+            return ExitCode::Usage;
+        }
+    }
+    if (const OptionValue* option = find_option(invocation, "clock")) {
+        clock_name = option->value;
+    }
+    if (const OptionValue* option = find_option(invocation, "period")) {
+        char* end = nullptr;
+        period = std::strtod(option->value.c_str(), &end);
+        if (end == option->value.c_str() || *end != '\0' || !(period > 0.0)) {
+            err << "gmax: invalid --period '" << option->value << "'\n";
+            return ExitCode::Usage;
+        }
+    }
+    if (const OptionValue* option = find_option(invocation, "max-conflicts")) {
+        std::uint64_t value = 0;
+        if (!parse_u64(option->value, value) ||
+            value > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
+            err << "gmax: invalid --max-conflicts '" << option->value << "'\n";
+            return ExitCode::Usage;
+        }
+        max_conflicts = static_cast<std::size_t>(value);
+    }
+    if (const OptionValue* option = find_option(invocation, "max-time-ms")) {
+        if (!parse_u64(option->value, max_time_ms)) {
+            err << "gmax: invalid --max-time-ms '" << option->value << "'\n";
+            return ExitCode::Usage;
+        }
+    }
+
+    db::DesignDb database;
+    const db::Status loaded = db::DesignDb::load(design_path, database);
+    if (!loaded.ok()) {
+        err << "gmax: cannot load design '" << design_path << "': " << loaded.message() << "\n";
+        return ExitCode::Design;
+    }
+    const db::ConstraintsStatus constraints_status = db::constraints_status(database.constraints());
+    if (constraints_status == db::ConstraintsStatus::Incomplete) {
+        err << "gmax: design constraints are incomplete; refusing to grade\n";
+        return ExitCode::Design;
+    }
+    std::vector<db::CaseAssignment> case_assignments;
+    if (constraints_status == db::ConstraintsStatus::Complete) {
+        const std::string resolve_error = resolve_case_assignments(database, case_assignments);
+        if (!resolve_error.empty()) {
+            err << "gmax: " << resolve_error << '\n';
+            return ExitCode::Design;
+        }
+    }
+    if (clock_name.empty()) {
+        clock_name = database.constraints().clocks.empty()
+                         ? std::string("clk")
+                         : database.constraints().clocks.front().name;
+        if (!database.constraints().clocks.empty() &&
+            database.constraints().clocks.front().period > 0.0) {
+            period = database.constraints().clocks.front().period;
+        }
+    }
+    const atpg::LaunchCapture procedure = atpg::make_launch_capture(mode, clock_name, "", period);
+
+    std::string primary_output_error;
+    std::vector<db::NetId> observables = primary_outputs(database, primary_output_error);
+    if (!primary_output_error.empty()) {
+        err << "gmax: " << primary_output_error << "\n";
+        return ExitCode::Design;
+    }
+    const atpg::MemoryCut memory_cut = atpg::find_memory_cut(database.flat(), database.memories());
+    for (const db::NetId net : memory_cut.pin_observables) {
+        observables.push_back(net);
+    }
+    std::vector<db::NetId> ppi_nets = memory_cut.read_data;
+    {
+        const scan::ChainMap chain_map = scan::derive_chain_map(database.flat());
+        scan::ScanView view;
+        if (scan::build_scan_view(chain_map, database.flat(), view).ok()) {
+            for (const scan::ScanCellView& cell : view.cells) {
+                ppi_nets.push_back(cell.q_net);
+                observables.push_back(cell.d_net);
+            }
+        }
+    }
+
+    // Transition faults are built from every logic site in the flattened
+    // netlist, not from the collapsed stuck-at list. Each site contributes one
+    // slow-to-rise and one slow-to-fall fault.
+    const std::vector<atpg::TransitionFault> transition_faults =
+        atpg::transition_faults(database.flat());
+
+    std::size_t detected = 0;
+    std::size_t untestable = 0;
+    std::size_t aborted = 0;
+    std::vector<pattern::IrPattern> patterns;
+    pattern::PatternIr ir;
+    ir.pin_map = std::string(pattern::kPinMapVersion);
+    std::string top_error;
+    const std::vector<db::NetId> inputs = primary_inputs(database, top_error);
+    if (!top_error.empty()) {
+        err << "gmax: " << top_error << "\n";
+        return ExitCode::Design;
+    }
+    const db::Module* top = db::find_module(database.design(), database.design().top);
+    // The transition patterns drive the design inputs and the cut-point
+    // pseudo-inputs (memory read data and scan-cell Q) they depend on. The
+    // export records both as input signals so the vectors can be simulated
+    // without consulting ATPG state.
+    std::vector<db::NetId> drive_nets;
+    std::vector<std::string> signal_names;
+    const auto add_input_signal = [&](const db::NetId net) {
+        if (net >= database.flat().net_count()) {
+            return;
+        }
+        const std::string name = net_name(database, net);
+        if (std::find(signal_names.begin(), signal_names.end(), name) != signal_names.end()) {
+            return;
+        }
+        ir.signals.push_back({name, pattern::SignalDirection::Input, name});
+        signal_names.push_back(name);
+        drive_nets.push_back(net);
+    };
+    for (const db::NetId net : inputs) {
+        add_input_signal(net);
+    }
+    for (const db::NetId net : ppi_nets) {
+        add_input_signal(net);
+    }
+    std::vector<db::NetId> output_nets;
+    if (top != nullptr) {
+        for (const std::string& name : top->outputs) {
+            ir.signals.push_back({name, pattern::SignalDirection::Output, name});
+            db::NetId output_net = db::kInvalidId;
+            for (db::NetId net = 0; net < database.flat().net_count(); ++net) {
+                if (net_name(database, net) == name) {
+                    output_net = net;
+                    break;
+                }
+            }
+            output_nets.push_back(output_net);
+        }
+    }
+    pattern::TimingSet launch_timing;
+    launch_timing.name = "wft_launch";
+    launch_timing.period = procedure.period;
+    launch_timing.rise = procedure.launch_edge;
+    launch_timing.fall = procedure.launch_edge;
+    launch_timing.strobe = procedure.launch_edge;
+    launch_timing.clocks = {procedure.launch_clock};
+    pattern::TimingSet capture_timing;
+    capture_timing.name = "wft_capture";
+    capture_timing.period = procedure.period;
+    capture_timing.rise = procedure.capture_edge;
+    capture_timing.fall = procedure.capture_edge;
+    capture_timing.strobe = procedure.capture_edge;
+    capture_timing.clocks = {procedure.capture_clock};
+    ir.timing_sets = {launch_timing, capture_timing};
+
+    std::ostringstream json;
+    json << "{\"schema\":\"gmax-transition-1\",\"design\":" << json_quote(database.design().top)
+         << ",\"mode\":\"" << atpg::launch_mode_name(procedure.mode)
+         << "\",\"launch_clock\":" << json_quote(procedure.launch_clock)
+         << ",\"capture_clock\":" << json_quote(procedure.capture_clock)
+         << ",\"period\":" << procedure.period << ",\"launch_edge\":" << procedure.launch_edge
+         << ",\"capture_edge\":" << procedure.capture_edge << ",\"faults\":[";
+
+    // Each transition fault owns a fresh deterministic SAT miter. Grade faults
+    // across worker threads, store each result at its fault index, then build
+    // patterns and reports in the original order.
+    std::vector<atpg::TransitionResult> transition_results(transition_faults.size());
+    const std::size_t worker_count =
+        transition_faults.empty() ? 1 : std::min(threads, transition_faults.size());
+    std::atomic<std::size_t> next_fault{0};
+    const auto grade_worker = [&]() {
+        for (;;) {
+            const std::size_t index = next_fault.fetch_add(1);
+            if (index >= transition_faults.size()) {
+                return;
+            }
+            transition_results[index] = atpg::run_transition(
+                database.flat(), transition_faults[index], observables, procedure, max_conflicts,
+                max_time_ms, case_assignments, ppi_nets);
+        }
+    };
+    if (worker_count == 1) {
+        grade_worker();
+    } else {
+        std::vector<std::thread> workers;
+        workers.reserve(worker_count - 1);
+        for (std::size_t worker = 1; worker < worker_count; ++worker) {
+            workers.emplace_back(grade_worker);
+        }
+        grade_worker();
+        for (std::thread& worker : workers) {
+            worker.join();
+        }
+    }
+
+    for (std::size_t index = 0; index < transition_faults.size(); ++index) {
+        const atpg::TransitionFault& transition = transition_faults[index];
+        const db::NetId fault_net = transition.net;
+        const bool stuck_one = transition.kind == atpg::TransitionKind::SlowToFall;
+        const atpg::TransitionResult& result = transition_results[index];
+        const bool ok = result.status == atpg::TransitionStatus::Detected;
+        if (ok) {
+            ++detected;
+        } else if (result.status == atpg::TransitionStatus::Untestable) {
+            ++untestable;
+        } else {
+            ++aborted;
+        }
+        out << "fault " << fault_net << ' ' << (stuck_one ? '1' : '0') << " "
+            << atpg::transition_kind_name(transition.kind) << ": "
+            << atpg::transition_status_name(result.status) << '\n';
+        if (index != 0) {
+            json << ',';
+        }
+        json << "{\"net\":" << fault_net
+             << ",\"name\":" << json_quote(net_name(database, fault_net)) << ",\"kind\":\""
+             << atpg::transition_kind_name(transition.kind) << "\",\"status\":\""
+             << atpg::transition_status_name(result.status) << "\"}";
+        if (ok) {
+            const std::string name = net_name(database, fault_net);
+            pattern::IrPattern item;
+            item.id = static_cast<std::uint32_t>(index);
+            item.detects.push_back({name, static_cast<std::uint8_t>(stuck_one ? 1 : 0)});
+            item.coverage = 1;
+            pattern::Cycle launch_cycle;
+            launch_cycle.timing_set = launch_timing.name;
+            launch_cycle.group = 0;
+            pattern::Cycle capture_cycle;
+            capture_cycle.timing_set = capture_timing.name;
+            capture_cycle.group = 0;
+            const std::size_t width = ir.signals.size();
+            launch_cycle.drive.assign(width, sim::Logic4::X);
+            launch_cycle.expected.assign(width, sim::Logic4::X);
+            launch_cycle.compare.assign(width, 0);
+            launch_cycle.mask.assign(width, 0);
+            launch_cycle.high_z.assign(width, 0);
+            capture_cycle = launch_cycle;
+            for (std::size_t signal_index = 0; signal_index < drive_nets.size(); ++signal_index) {
+                const db::NetId net = drive_nets[signal_index];
+                if (net < result.launch_values.size()) {
+                    launch_cycle.drive[signal_index] = result.launch_values[net];
+                }
+                if (net < result.capture_values.size()) {
+                    capture_cycle.drive[signal_index] = result.capture_values[net];
+                }
+            }
+            for (std::size_t output_index = 0; output_index < output_nets.size(); ++output_index) {
+                const std::size_t signal_index = drive_nets.size() + output_index;
+                const db::NetId output_net = output_nets[output_index];
+                capture_cycle.compare[signal_index] = 1;
+                if (output_net < result.capture_values.size()) {
+                    capture_cycle.expected[signal_index] = result.capture_values[output_net];
+                }
+            }
+            item.cycles = {launch_cycle, capture_cycle};
+            ir.patterns.push_back(std::move(item));
+        }
+    }
+    // Independent fault simulation over the exported two-cycle patterns. The
+    // report is derived from the pattern vectors, not from ATPG outcomes.
+    std::vector<sim::TransitionFaultSpec> fault_specs;
+    fault_specs.reserve(transition_faults.size());
+    for (const atpg::TransitionFault& fault : transition_faults) {
+        fault_specs.push_back(
+            sim::TransitionFaultSpec{fault.net, fault.kind == atpg::TransitionKind::SlowToFall});
+    }
+    sim::FaultSimulationReport faultsim = sim::simulate_transition_patterns(
+        database.flat(), database.strings(), observables, ir, fault_specs);
+    faultsim.design = database.design().top;
+
+    const double percent = transition_faults.empty()
+                               ? 0.0
+                               : (100.0 * static_cast<double>(detected)) /
+                                     static_cast<double>(transition_faults.size());
+    json << "],\"counts\":{\"total\":" << transition_faults.size() << ",\"detected\":" << detected
+         << ",\"untestable\":" << untestable << ",\"aborted\":" << aborted
+         << "},\"coverage\":{\"detected\":" << detected
+         << ",\"denominator\":" << transition_faults.size() << ",\"percent\":" << percent
+         << "},\"uncovered\":[";
+    for (std::size_t index = 0; index < faultsim.uncovered.size(); ++index) {
+        if (index != 0) {
+            json << ',';
+        }
+        const sim::UncoveredFault& entry = faultsim.uncovered[index];
+        json << "{\"net\":" << entry.net << ",\"name\":" << json_quote(entry.name)
+             << ",\"stuck\":" << (entry.stuck_one ? 1 : 0)
+             << ",\"reason\":" << json_quote(entry.reason) << ",\"kind\":" << json_quote(entry.kind)
+             << '}';
+    }
+    json << "]}";
+
+    out << "mode: " << atpg::launch_mode_name(procedure.mode) << '\n';
+    out << "launch clock: " << procedure.launch_clock << " edge " << procedure.launch_edge << '\n';
+    out << "capture clock: " << procedure.capture_clock << " edge " << procedure.capture_edge
+        << '\n';
+    out << "transition faults: " << transition_faults.size() << '\n';
+    out << "detected: " << detected << '\n';
+    out << "untestable: " << untestable << '\n';
+    out << "aborted: " << aborted << '\n';
+    out << "transition coverage: " << detected << '/' << transition_faults.size() << '\n';
+    out << "transition coverage percent: " << percent << '\n';
+    out << "fault simulation detected: " << faultsim.detected_faults << '/' << faultsim.total_faults
+        << '\n';
+    out << "fault simulation uncovered: " << faultsim.uncovered.size() << '\n';
+
+    if (write_reports) {
+        std::error_code directory_error;
+        std::filesystem::create_directories(report_directory, directory_error);
+        if (directory_error || !std::filesystem::is_directory(report_directory, directory_error)) {
+            err << "gmax: cannot use report directory '" << report_directory << "'\n";
+            return ExitCode::Design;
+        }
+        const auto write = [&](const std::string& name, const std::string& text) -> bool {
+            const db::Status written =
+                report::write_text((std::filesystem::path(report_directory) / name).string(), text);
+            if (!written.ok()) {
+                err << "gmax: cannot write '" << name << "': " << written.message() << '\n';
+                return false;
+            }
+            return true;
+        };
+        if (!write("transition.json", json.str()) ||
+            !write("patterns.stil", pattern::write_stil(ir)) ||
+            !write("patterns.wgl", pattern::write_wgl(ir, {database.design().top})) ||
+            !write("patterns.tester", pattern::write_tester_cycles(ir)) ||
+            !write("faultsim.json", sim::fault_simulation_json(faultsim)) ||
+            !write("uncovered.txt", sim::uncovered_faults_text(faultsim))) {
+            return ExitCode::Design;
+        }
+        out << "transition report: '"
+            << (std::filesystem::path(report_directory) / "transition.json").generic_string()
+            << "'\n";
+        out << "pattern STIL: '"
+            << (std::filesystem::path(report_directory) / "patterns.stil").generic_string()
+            << "'\n";
+        out << "pattern WGL: '"
+            << (std::filesystem::path(report_directory) / "patterns.wgl").generic_string() << "'\n";
+        out << "tester cycles: '"
+            << (std::filesystem::path(report_directory) / "patterns.tester").generic_string()
+            << "'\n";
+        out << "fault simulation: '"
+            << (std::filesystem::path(report_directory) / "faultsim.json").generic_string()
+            << "'\n";
+        out << "uncovered faults: '"
+            << (std::filesystem::path(report_directory) / "uncovered.txt").generic_string()
+            << "'\n";
+    }
+    return aborted == 0 ? ExitCode::Success : ExitCode::AtpgIncomplete;
+}
+
 }  // namespace
 
 bool register_commands(Cli& cli, std::string& error) {
@@ -2204,8 +2897,32 @@ bool register_commands(Cli& cli, std::string& error) {
         {"profile", "capture.json", "capture procedure declaration; derived when absent"},
         {"scan-map", "map.json", "scan chain map; derived from the scan cells when absent"},
         {"threads", "N", "worker threads; 1 (the default) stays single-threaded"},
+        {"compression", "illinois|xor|network.json",
+         "write a test-compression report for the exported patterns"},
+        {"compression-channels", "N", "compressed input channels for --compression (default 1)"},
+        {"compression-outputs", "N", "compaction output channels for --compression (default 1)"},
     };
     if (!cli.add_command(std::move(run_spec), run_atpg_handler, error)) {
+        return false;
+    }
+
+    CommandSpec transition_spec;
+    transition_spec.name = "run_transition_atpg";
+    transition_spec.summary =
+        "run two-frame transition-delay ATPG with launch/capture clocking and write reports";
+    transition_spec.positionals = {
+        {"design", "flattened .dfdb design database", true},
+        {"report-dir", "directory for transition, pattern and fault-simulation reports", false},
+    };
+    transition_spec.options = {
+        {"mode", "loc|los", "launch mode: launch-off-capture or launch-off-shift (default loc)"},
+        {"clock", "NAME", "launch clock name (default from SDC or clk)"},
+        {"period", "NS", "clock period in time units (default from SDC or 10)"},
+        {"max-conflicts", "N", "per-fault SAT conflict limit (default 1000000)"},
+        {"max-time-ms", "N", "per-fault wall-clock limit; 0 disables"},
+        {"threads", "N", "worker threads; default uses the hardware thread count"},
+    };
+    if (!cli.add_command(std::move(transition_spec), run_transition_atpg_handler, error)) {
         return false;
     }
 
