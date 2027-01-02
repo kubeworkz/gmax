@@ -392,8 +392,9 @@ void test_controller() {
          {"module sram_bist_controller #(", "parameter integer ADDR_W = 2,",
           "parameter integer DATA_W = 4", "localparam integer ELEM_COUNT = 3;",
           "// Sequence: mats_plus", "20 operations per run", "function [31:0] crc32_bit;",
-          "function [31:0] crc32_word;", "32'hEDB88320", "mem_rdata !== expected_data",
-          "signature <= ~sig_next;", "endmodule"}) {
+          "function [31:0] crc32_word;", "32'hEDB88320",
+          "(mem_rdata & data_mask) !== expected_data", "reg phase;",
+          "mem_en = busy && (phase == 1'b0);", "signature <= ~sig_next;", "endmodule"}) {
         expect(contains(mats.text, needle),
                std::string("MATS+ RTL contains '") + std::string(needle) + "'");
     }

@@ -96,9 +96,10 @@ writes the generated wrapper RTL to `<rtl>` and the gate-count report to `<repor
   exits 1. A missing or malformed macro document exits 2. A parsed shape outside
   the collar bounds exits 1. Standard output prints `macro: <name>` before the
   report line.
-- Without `--macro`, the CLI uses the same small-macro bounds as `run_bist`:
-  `--address-bits` is 1..16 (default 4) and `--data-bits` is 1..64 (default 8).
-  A value out of range exits 1.
+- Without `--macro`, the CLI uses the same bounds as `run_bist`:
+  `--address-bits` is 1..24 (default 4) and `--data-bits` is 1..256 (default 8).
+  A value out of range exits 1. With `--macro` the intake enforces the same
+  shape limits.
 - `--pipeline-stages` is 0..4 (default 0). `--module-name` defaults to
   `sram_bist_wrapper` and `--controller-module` to `sram_bist_controller`. An
   invalid value or identifier exits 1 before any file is written.

@@ -1,6 +1,8 @@
-// WP-513: testbench for the generated sram_bist_controller (4-word x 4-bit
-// macro). Plusargs: EXPECTED=<engine signature>, STUCK=0 clean memory or 1 for
-// a stuck-at-1 on address 1, bit 0. Prints PASS on success, FAIL otherwise.
+// WP-513/WP-515: testbench for the generated sram_bist_controller (4-word x
+// 4-bit macro). Plusargs: EXPECTED=<engine signature>, STUCK=0 clean memory or 1
+// for a stuck-at-1 on address 1, bit 0. The memory read path is synchronous:
+// the macro captures read data on the request edge and returns it next cycle.
+// Prints PASS on success, FAIL otherwise.
 `timescale 1ns/1ps
 
 module bist_controller_tb;
@@ -22,6 +24,7 @@ module bist_controller_tb;
   reg stuck;
 
   reg [3:0] mem [0:3];
+  reg [3:0] rdata_reg;
   integer i;
 
   sram_bist_controller dut (
@@ -44,14 +47,17 @@ module bist_controller_tb;
   initial begin
     for (i = 0; i < 4; i = i + 1)
       mem[i] = 4'h0;
+    rdata_reg = 4'h0;
   end
 
   always @(posedge clk) begin
     if (mem_en && mem_we)
       mem[mem_addr] <= mem_wdata;
+    else if (mem_en)
+      rdata_reg <= mem[mem_addr];
   end
 
-  assign raw_rdata = mem[mem_addr];
+  assign raw_rdata = rdata_reg;
   assign mem_rdata = (stuck && (mem_addr == 2'd1)) ? (raw_rdata | 4'b0001) : raw_rdata;
 
   initial begin

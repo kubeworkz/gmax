@@ -46,6 +46,7 @@ check_contains("${out}" "bist: memory 2 address bits x 4 data bits" "MATS+ shape
 check_contains("${out}" "bist: operations 20" "MATS+ operation count")
 check_contains("${out}" "bist: reads 8" "MATS+ read count")
 check_contains("${out}" "bist: signature 9f62cde3" "MATS+ signature")
+check_contains("${out}" "bist: read path synchronous" "MATS+ synchronous read path")
 check_contains("${out}" "bist: pass" "MATS+ pass line")
 check_contains("${out}"
     "bist: controller sram_bist_controller written to ${WORK_DIR}/mats.v"
@@ -123,17 +124,17 @@ execute_process(
     OUTPUT_VARIABLE out
     ERROR_VARIABLE err)
 expect_exit("${result}" 1 "invalid address bits" "${err}" "${out}")
-check_contains("${err}" "invalid --address-bits '0', expected 1..16" "address bits error")
+check_contains("${err}" "invalid --address-bits '0', expected 1..24" "address bits error")
 if(EXISTS "${WORK_DIR}/bad.v")
     message(FATAL_ERROR "the refused address-bits run wrote an RTL file")
 endif()
 execute_process(
-    COMMAND "${GMAX_BINARY}" run_bist mats_plus "${WORK_DIR}/bad.v" --data-bits 65
+    COMMAND "${GMAX_BINARY}" run_bist mats_plus "${WORK_DIR}/bad.v" --data-bits 257
     RESULT_VARIABLE result
     OUTPUT_VARIABLE out
     ERROR_VARIABLE err)
 expect_exit("${result}" 1 "invalid data bits" "${err}" "${out}")
-check_contains("${err}" "invalid --data-bits '65', expected 1..64" "data bits error")
+check_contains("${err}" "invalid --data-bits '257', expected 1..256" "data bits error")
 execute_process(
     COMMAND "${GMAX_BINARY}" run_bist mats_plus "${WORK_DIR}/bad.v" --module-name 9bad
     RESULT_VARIABLE result

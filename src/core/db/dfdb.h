@@ -36,6 +36,9 @@ inline constexpr std::uint16_t kSchemaMinorWithMemories = 7;
 // 1.8 (WP-501): the additive boundary-cell section, written only when the
 // design carries inserted boundary cells.
 inline constexpr std::uint16_t kSchemaMinorWithBoundaryCells = 8;
+// 1.9 (WP-515): optional per-module port-width metadata section, written only
+// when a module declares a port wider than one bit.
+inline constexpr std::uint16_t kSchemaMinorWithPortWidths = 9;
 // What a database without a constraints or memories section is written as
 // (ADR-012: "may continue to use the 1.3 container layout").
 inline constexpr std::uint16_t kSchemaMinorWithoutConstraints = 3;

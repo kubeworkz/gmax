@@ -10,6 +10,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -30,8 +31,12 @@
 #include "core/atpg/transition.h"
 #include "core/bist/collar.h"
 #include "core/bist/controller.h"
+#include "core/bist/integration.h"
 #include "core/bist/march.h"
+#include "core/bist/netlist_insert.h"
+#include "core/bist/repair.h"
 #include "core/bist/sram.h"
+#include "core/bist/verification.h"
 #include "core/compress/compress.h"
 #include "core/db/constraints.h"
 #include "core/db/crc32.h"
@@ -2198,6 +2203,272 @@ ExitCode insert_scan_handler(const Invocation& invocation, std::ostream& out, st
     return ExitCode::Success;
 }
 
+bool load_march_argument(const std::string& argument, bist::MarchSequence& sequence,
+                         std::ostream& err) {
+    if (argument == "mats_plus") {
+        sequence = bist::mats_plus();
+        return true;
+    }
+    if (argument == "march_c_minus") {
+        sequence = bist::march_c_minus();
+        return true;
+    }
+    std::ifstream file(argument, std::ios::binary);
+    if (!file) {
+        err << "gmax: cannot read sequence '" << argument << "'\n";
+        return false;
+    }
+    const std::string text((std::istreambuf_iterator<char>(file)),
+                           std::istreambuf_iterator<char>());
+    if (file.bad()) {
+        err << "gmax: cannot read sequence '" << argument << "'\n";
+        return false;
+    }
+    const bist::SequenceParseResult parsed = bist::parse_sequence(text);
+    if (!parsed.ok) {
+        for (const std::string& message : parsed.errors) {
+            err << "gmax: " << argument << ": " << message << '\n';
+        }
+        return false;
+    }
+    sequence = parsed.sequence;
+    return true;
+}
+
+// WP-514: analyze injected defects against a macro's spares and write the BIRA
+// repair report. Usage/configuration errors exit 1; input or unrepairable cases
+// exit 2 and do not leave a report when the input was refused.
+ExitCode analyze_repair_handler(const Invocation& invocation, std::ostream& out,
+                                std::ostream& err) {
+    const std::string& macro_path = invocation.positionals[0];
+    const std::string& defect_path = invocation.positionals[1];
+    const std::string& report_path = invocation.positionals[2];
+    const bist::MacroIntakeResult macro = bist::read_macro_file(macro_path);
+    if (!macro.ok) {
+        for (const std::string& message : macro.errors) {
+            err << "gmax: " << message << '\n';
+        }
+        return ExitCode::Design;
+    }
+    const bist::DefectParseResult defects = bist::read_defects_file(defect_path);
+    if (!defects.ok) {
+        for (const std::string& message : defects.errors) {
+            err << "gmax: " << message << '\n';
+        }
+        return ExitCode::Design;
+    }
+    bist::RepairConfig config;
+    if (const OptionValue* option = find_option(invocation, "rows")) {
+        std::uint64_t value = 0;
+        if (!parse_u64(option->value, value) || value > 16) {
+            err << "gmax: invalid --rows '" << option->value << "', expected 0..16\n";
+            return ExitCode::Usage;
+        }
+        config.redundant_rows = static_cast<std::uint32_t>(value);
+    }
+    if (const OptionValue* option = find_option(invocation, "columns")) {
+        std::uint64_t value = 0;
+        if (!parse_u64(option->value, value) || value > 16) {
+            err << "gmax: invalid --columns '" << option->value << "', expected 0..16\n";
+            return ExitCode::Usage;
+        }
+        config.redundant_columns = static_cast<std::uint32_t>(value);
+    }
+    if (const OptionValue* option = find_option(invocation, "fuse-word-bits")) {
+        std::uint64_t value = 0;
+        if (!parse_u64(option->value, value) || value < 1 || value > 63) {
+            err << "gmax: invalid --fuse-word-bits '" << option->value << "', expected 1..63\n";
+            return ExitCode::Usage;
+        }
+        config.fuse_word_bits = static_cast<std::uint32_t>(value);
+    }
+    const bist::RepairPlan plan = bist::analyze_repair(macro.macro.shape, defects.defects, config);
+    if (!plan.ok) {
+        err << "gmax: " << plan.error << '\n';
+        return ExitCode::Design;
+    }
+    const std::string report_text = bist::repair_report_json(macro.macro.name, macro.macro.shape,
+                                                             defects.defects, plan, config);
+    const db::Status written = report::write_text(report_path, report_text);
+    if (!written.ok()) {
+        err << "gmax: cannot write repair report '" << report_path << "': " << written.message()
+            << '\n';
+        return ExitCode::Design;
+    }
+    out << "macro: " << macro.macro.name << '\n'
+        << "repair: " << (plan.repairable ? "repairable" : "unrepairable") << '\n'
+        << "repair: rows " << plan.repaired_rows.size() << " columns "
+        << plan.repaired_columns.size() << '\n';
+    if (plan.has_fuse) {
+        std::ostringstream fuse;
+        fuse << std::hex << std::setw(8) << std::setfill('0') << plan.fuse_signature;
+        out << "repair: fuse bits " << plan.fuse_bit_count << " words " << plan.fuse_words.size()
+            << " signature " << fuse.str() << '\n';
+    }
+    out << "report: " << report_path << '\n';
+    return plan.repairable ? ExitCode::Success : ExitCode::Design;
+}
+
+// WP-515: integrate one muxed BIST controller over every SRAM instance, run
+// the BIST mode DRC, and insert the collars and shared controller into the
+// design database. The output RTL includes the shared controller and the
+// collars; the report carries the instance map, DRC issues and insertion
+// counts. The input database is updated in place unless --output-design names a
+// different output database.
+ExitCode insert_bist_handler(const Invocation& invocation, std::ostream& out, std::ostream& err) {
+    const std::string& design_path = invocation.positionals[0];
+    const std::string& rtl_path = invocation.positionals[1];
+    const std::string& report_path = invocation.positionals[2];
+    std::string design_out = design_path;
+    if (const OptionValue* option = find_option(invocation, "output-design")) {
+        if (option->value.empty()) {
+            err << "gmax: --output-design path must not be empty\n";
+            return ExitCode::Usage;
+        }
+        design_out = option->value;
+    }
+    db::DesignDb database;
+    const db::Status loaded = db::DesignDb::load(design_path, database);
+    if (!loaded.ok()) {
+        err << "gmax: cannot load design '" << design_path << "': " << loaded.message() << '\n';
+        return ExitCode::Design;
+    }
+    bist::DesignBistOptions options;
+    if (const OptionValue* option = find_option(invocation, "sequence")) {
+        if (!load_march_argument(option->value, options.sequence, err)) {
+            return ExitCode::Design;
+        }
+    }
+    if (const OptionValue* option = find_option(invocation, "module-name")) {
+        options.module_name = option->value;
+    }
+    if (const OptionValue* option = find_option(invocation, "controller-module")) {
+        options.controller_module = option->value;
+    }
+    if (const OptionValue* option = find_option(invocation, "pipeline-stages")) {
+        std::uint64_t value = 0;
+        if (!parse_u64(option->value, value) || value > bist::kMaxWrapperPipelineStages) {
+            err << "gmax: invalid --pipeline-stages '" << option->value << "', expected 0.."
+                << bist::kMaxWrapperPipelineStages << '\n';
+            return ExitCode::Usage;
+        }
+        options.pipeline_stages = static_cast<std::uint32_t>(value);
+    }
+    const bist::BistNetlistInsertResult inserted = bist::insert_bist_netlist(database, options);
+    if (!inserted.ok) {
+        for (const std::string& message : inserted.errors) {
+            err << "gmax: " << message << '\n';
+        }
+        return ExitCode::Design;
+    }
+    const bist::DesignBistRtl& rtl = inserted.rtl;
+    const db::Status saved = inserted.database.save(design_out);
+    if (!saved.ok()) {
+        err << "gmax: cannot write BIST design '" << design_out << "': " << saved.message() << '\n';
+        return ExitCode::Design;
+    }
+    const std::string report_text = bist::design_bist_report_json(rtl, inserted.database);
+    const db::Status rtl_written = report::write_text(rtl_path, rtl.text);
+    if (!rtl_written.ok()) {
+        err << "gmax: cannot write BIST RTL '" << rtl_path << "': " << rtl_written.message()
+            << '\n';
+        return ExitCode::Design;
+    }
+    const db::Status report_written = report::write_text(report_path, report_text);
+    if (!report_written.ok()) {
+        err << "gmax: cannot write BIST report '" << report_path
+            << "': " << report_written.message() << '\n';
+        return ExitCode::Design;
+    }
+    out << "bist: sequence " << options.sequence.name << '\n'
+        << "bist: instances " << rtl.plan.instances.size() << '\n'
+        << "bist: max shape " << rtl.plan.max_address_bits << " address bits x "
+        << rtl.plan.max_data_bits << " data bits\n"
+        << "bist: select bits " << rtl.plan.select_bits << '\n'
+        << "bist: drc " << (rtl.drc.clean() ? "clean" : "failed") << " (errors " << rtl.drc.errors
+        << ", warnings " << rtl.drc.warnings << ")\n"
+        << "bist: netlist controller " << options.controller_module << " instances "
+        << inserted.controller_instances << " collars " << inserted.collar_instances
+        << " inserted gates " << inserted.inserted_gates << '\n'
+        << "bist: netlist controller implementation primitive gates "
+           "(bus port widths stored in design metadata)\n"
+        << "bist: design written to " << design_out << '\n'
+        << "bist: controller " << options.controller_module << " written to " << rtl_path << '\n'
+        << "report: written to " << report_path << '\n';
+    return ExitCode::Success;
+}
+
+// WP-516: run defect-injected verification over every SRAM instance, report
+// memory coverage as its own pool, and export the BIST-mode ATE vectors.
+ExitCode verify_bist_handler(const Invocation& invocation, std::ostream& out, std::ostream& err) {
+    const std::string& design_path = invocation.positionals[0];
+    const std::string& report_directory = invocation.positionals[1];
+    db::DesignDb database;
+    const db::Status loaded = db::DesignDb::load(design_path, database);
+    if (!loaded.ok()) {
+        err << "gmax: cannot load design '" << design_path << "': " << loaded.message() << '\n';
+        return ExitCode::Design;
+    }
+    bist::BistVerificationOptions options;
+    if (const OptionValue* option = find_option(invocation, "sequence")) {
+        if (!load_march_argument(option->value, options.sequence, err)) {
+            return ExitCode::Design;
+        }
+    }
+    if (const OptionValue* option = find_option(invocation, "target")) {
+        char* end = nullptr;
+        const double target = std::strtod(option->value.c_str(), &end);
+        if (end == option->value.c_str() || *end != '\0' || !(target > 0.0) || target > 1.0) {
+            err << "gmax: invalid --target '" << option->value << "', expected 0..1\n";
+            return ExitCode::Usage;
+        }
+        options.coverage_target = target;
+    }
+    const bist::DesignBistPlan plan = bist::plan_design_bist(database, options.sequence);
+    const bist::BistVerificationReport report = bist::verify_bist_design(plan, options);
+    if (!report.ok) {
+        for (const std::string& message : report.errors) {
+            err << "gmax: " << message << '\n';
+        }
+        return ExitCode::Design;
+    }
+    std::error_code dir_error;
+    std::filesystem::create_directories(report_directory, dir_error);
+    if (dir_error || !std::filesystem::is_directory(report_directory)) {
+        err << "gmax: cannot create report directory '" << report_directory << "'\n";
+        return ExitCode::Design;
+    }
+    const std::filesystem::path directory(report_directory);
+    const auto write_file = [&](const std::string& name, const std::string& text) {
+        const db::Status written = report::write_text((directory / name).string(), text);
+        if (!written.ok()) {
+            err << "gmax: cannot write '" << (directory / name).string()
+                << "': " << written.message() << '\n';
+            return false;
+        }
+        return true;
+    };
+    if (!write_file("bist_verification.json", bist::bist_verification_report_json(report)) ||
+        !write_file("bist_vectors.stil", pattern::write_stil(report.vectors)) ||
+        !write_file("bist_vectors.wgl", pattern::write_wgl(report.vectors)) ||
+        !write_file("bist_vectors.tester", pattern::write_tester_cycles(report.vectors))) {
+        return ExitCode::Design;
+    }
+    std::ostringstream coverage;
+    coverage << std::fixed << std::setprecision(2) << (report.memory_coverage * 100.0) << '%';
+    out << "bist: sequence " << report.sequence << '\n'
+        << "bist: instances " << report.instances.size() << '\n'
+        << "bist: memory cells " << report.memory_cells << '\n'
+        << "bist: memory coverage " << report.detected << "/" << report.injected << " = "
+        << coverage.str() << '\n'
+        << "bist: coverage " << (report.coverage_met ? "met" : "below target") << '\n'
+        << "bist: ate vectors " << report.vectors.patterns.size() << " hash "
+        << report::hex32(report.vector_hash) << '\n'
+        << "bist: warning closure " << (report.warning_closure ? "clean" : "open") << '\n'
+        << "report: " << report_directory << '\n';
+    return (report.ok && report.coverage_met) ? ExitCode::Success : ExitCode::Design;
+}
+
 // WP-513: run a March sequence over the built-in array memory model and write
 // the generated BIST controller RTL. The sequence argument is either a built-in
 // name (`mats_plus` or `march_c_minus`) or the path of a programmable sequence
@@ -2211,14 +2482,14 @@ ExitCode run_bist_handler(const Invocation& invocation, std::ostream& out, std::
     std::uint64_t data_bits = 8;
     std::string module_name = "sram_bist_controller";
     if (const OptionValue* option = find_option(invocation, "address-bits")) {
-        if (!parse_u64(option->value, address_bits) || address_bits < 1 || address_bits > 16) {
-            err << "gmax: invalid --address-bits '" << option->value << "', expected 1..16\n";
+        if (!parse_u64(option->value, address_bits) || address_bits < 1 || address_bits > 24) {
+            err << "gmax: invalid --address-bits '" << option->value << "', expected 1..24\n";
             return ExitCode::Usage;
         }
     }
     if (const OptionValue* option = find_option(invocation, "data-bits")) {
-        if (!parse_u64(option->value, data_bits) || data_bits < 1 || data_bits > 64) {
-            err << "gmax: invalid --data-bits '" << option->value << "', expected 1..64\n";
+        if (!parse_u64(option->value, data_bits) || data_bits < 1 || data_bits > 256) {
+            err << "gmax: invalid --data-bits '" << option->value << "', expected 1..256\n";
             return ExitCode::Usage;
         }
     }
@@ -2284,6 +2555,7 @@ ExitCode run_bist_handler(const Invocation& invocation, std::ostream& out, std::
         << " data bits\n"
         << "bist: operations " << result.operations << '\n'
         << "bist: reads " << result.read_operations << '\n'
+        << "bist: read path synchronous\n"
         << "bist: signature " << report::hex32(result.signature) << '\n'
         << "bist: " << (result.passed ? "pass" : "fail") << '\n'
         << "bist: controller " << module_name << " written to " << rtl_path << '\n';
@@ -2322,24 +2594,25 @@ ExitCode write_collar_handler(const Invocation& invocation, std::ostream& out, s
         }
         shape = intake.macro.shape;
         macro_name = intake.macro.name;
-        if (shape.address_bits > 16 || shape.data_bits > 64) {
+        if (!shape.valid()) {
             err << "gmax: macro '" << macro_name << "' shape " << shape.address_bits << " x "
                 << shape.data_bits
-                << " is outside the write_collar bounds (address bits 1..16, data bits 1..64)\n";
+                << " is outside the write_collar bounds (address bits 1..24, data bits 1..256)\n";
             return ExitCode::Usage;
         }
     } else {
         if (address_option != nullptr) {
             if (!parse_u64(address_option->value, address_bits) || address_bits < 1 ||
-                address_bits > 16) {
+                address_bits > 24) {
                 err << "gmax: invalid --address-bits '" << address_option->value
-                    << "', expected 1..16\n";
+                    << "', expected 1..24\n";
                 return ExitCode::Usage;
             }
         }
         if (data_option != nullptr) {
-            if (!parse_u64(data_option->value, data_bits) || data_bits < 1 || data_bits > 64) {
-                err << "gmax: invalid --data-bits '" << data_option->value << "', expected 1..64\n";
+            if (!parse_u64(data_option->value, data_bits) || data_bits < 1 || data_bits > 256) {
+                err << "gmax: invalid --data-bits '" << data_option->value
+                    << "', expected 1..256\n";
                 return ExitCode::Usage;
             }
         }
@@ -2986,8 +3259,8 @@ bool register_commands(Cli& cli, std::string& error) {
         {"rtl", "output Verilog controller file", true},
     };
     bist_spec.options = {
-        {"address-bits", "N", "memory address bits, 1..16 (default 4)"},
-        {"data-bits", "N", "memory data bits, 1..64 (default 8)"},
+        {"address-bits", "N", "memory address bits, 1..24 (default 4)"},
+        {"data-bits", "N", "memory data bits, 1..256 (default 8)"},
         {"module-name", "NAME", "controller module name (default sram_bist_controller)"},
     };
     if (!cli.add_command(std::move(bist_spec), run_bist_handler, error)) {
@@ -3005,13 +3278,70 @@ bool register_commands(Cli& cli, std::string& error) {
     collar_spec.options = {
         {"macro", "macro.json",
          "macro metadata file from the SRAM intake; replaces --address-bits and --data-bits"},
-        {"address-bits", "N", "memory address bits, 1..16 (default 4)"},
-        {"data-bits", "N", "memory data bits, 1..64 (default 8)"},
+        {"address-bits", "N", "memory address bits, 1..24 (default 4)"},
+        {"data-bits", "N", "memory data bits, 1..256 (default 8)"},
         {"module-name", "NAME", "wrapper module name (default sram_bist_wrapper)"},
         {"controller-module", "NAME", "BIST controller module name (default sram_bist_controller)"},
         {"pipeline-stages", "N", "functional pipeline stages, 0..4 (default 0)"},
     };
     if (!cli.add_command(std::move(collar_spec), write_collar_handler, error)) {
+        return false;
+    }
+
+    CommandSpec repair_spec;
+    repair_spec.name = "analyze_repair";
+    repair_spec.summary =
+        "analyze injected SRAM row/column defects and emit a BIRA fuse map and signature";
+    repair_spec.positionals = {
+        {"macro", "macro metadata JSON file from the SRAM intake", true},
+        {"defects", "defect list JSON file", true},
+        {"report", "output repair report JSON file", true},
+    };
+    repair_spec.options = {
+        {"rows", "N", "redundant row spares, 0..16 (default 1)"},
+        {"columns", "N", "redundant column spares, 0..16 (default 1)"},
+        {"fuse-word-bits", "N", "bits per fuse word, 1..63 (default 32)"},
+    };
+    if (!cli.add_command(std::move(repair_spec), analyze_repair_handler, error)) {
+        return false;
+    }
+
+    CommandSpec integrate_spec;
+    integrate_spec.name = "insert_bist";
+    integrate_spec.summary =
+        "integrate one muxed BIST controller and collars over every SRAM instance and run mode DRC";
+    integrate_spec.positionals = {
+        {"design", "input .dfdb database with attached SRAM instances", true},
+        {"rtl", "output Verilog BIST subsystem file", true},
+        {"report", "output integration and DRC report JSON file", true},
+    };
+    integrate_spec.options = {
+        {"sequence", "mats_plus, march_c_minus or a programmable sequence file",
+         "March sequence (default march_c_minus)"},
+        {"output-design", "out.dfdb",
+         "write the BIST-inserted database here (default: update the input design)"},
+        {"module-name", "NAME", "subsystem module name (default sram_bist_subsystem)"},
+        {"controller-module", "NAME", "controller module name (default sram_bist_controller)"},
+        {"pipeline-stages", "N", "functional pipeline stages, 0..4 (default 0)"},
+    };
+    if (!cli.add_command(std::move(integrate_spec), insert_bist_handler, error)) {
+        return false;
+    }
+
+    CommandSpec verify_spec;
+    verify_spec.name = "verify_bist";
+    verify_spec.summary =
+        "run defect-injected BIST verification, memory coverage and ATE vector export";
+    verify_spec.positionals = {
+        {"design", "input .dfdb database with attached SRAM instances", true},
+        {"report-dir", "output directory for verification report and ATE vectors", true},
+    };
+    verify_spec.options = {
+        {"sequence", "mats_plus, march_c_minus or a programmable sequence file",
+         "March sequence (default march_c_minus)"},
+        {"target", "0..1", "memory fault coverage target (default 0.95)"},
+    };
+    if (!cli.add_command(std::move(verify_spec), verify_bist_handler, error)) {
         return false;
     }
 

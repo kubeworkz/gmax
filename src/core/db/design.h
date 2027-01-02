@@ -48,6 +48,11 @@ struct Module {
     std::vector<std::string> inputs;
     std::vector<std::string> outputs;
     std::vector<Gate> gates;
+    // WP-515 bus metadata: a port whose logical width is above one bit. The
+    // scalar primitive net list still names the port as one net (bit 0 in the
+    // scalar memory model); this map records the intended bus width for tools
+    // that build or expand bus-aware logic and is stored as .dfdb minor 1.9.
+    std::map<std::string, std::uint32_t> port_widths;
 
     friend bool operator==(const Module&, const Module&) = default;
 };

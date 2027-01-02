@@ -437,7 +437,7 @@ int main() {
     };
 
     std::vector<std::uint8_t> newer = good;
-    newer[6] = 9;  // minor version, one past what this build reads (1.8)
+    newer[6] = dfdb::kSchemaMinorWithPortWidths + 1;  // one past what this build reads
     expect(load_error(newer) == Error::NewerSchema, "a newer minor is refused, not guessed");
 
     std::vector<std::uint8_t> foreign = good;

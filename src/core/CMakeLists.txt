@@ -10,6 +10,10 @@ add_library(gmax_core STATIC
   atpg/transition.cpp
   bist/collar.cpp
   bist/controller.cpp
+  bist/integration.cpp
+  bist/netlist_insert.cpp
+  bist/repair.cpp
+  bist/verification.cpp
   bist/march.cpp
   bist/sram.cpp
   bscan/bsdl.cpp

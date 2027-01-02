@@ -657,7 +657,7 @@ void test_insertion() {
     std::filesystem::remove(path);
 
     // A newer minor is refused.
-    bytes[6] = db::dfdb::kSchemaMinorWithBoundaryCells + 1;
+    bytes[6] = db::dfdb::kSchemaMinorWithPortWidths + 1;
     db::Design design_newer;
     db::FlatNetlist flat_newer;
     db::StringTable strings_newer;

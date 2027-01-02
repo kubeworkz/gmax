@@ -51,8 +51,8 @@ LogicWord eval_gate(db::GateType type, std::span<const LogicWord> fanins);
 // the outputs of state-holding gates; evaluate() leaves those nets untouched,
 // forces BLACKBOX and MEMORY outputs to X, and writes every other gate output.
 // For attached SRAM models use MemorySimulator (core/sim/memory.h), which
-// evaluates MEMORY gates with bit 0 of each scalar port and does not sample
-// the clock.
+// evaluates MEMORY gates with bit 0 of each scalar port. Its evaluate() is
+// combinational; evaluate_clocked() samples the clock net on rising edges.
 //
 // BadPayload reports an inconsistent netlist or value array. CycleDetected
 // reports a combinational fanin whose level is not before its consumer.

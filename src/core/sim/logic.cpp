@@ -320,9 +320,9 @@ db::Status evaluate_impl(const db::FlatNetlist& netlist, const std::span<Value> 
                                                    " names an invalid driver");
                 }
                 const db::GateType driver_type = netlist.type[driver];
-                const bool source_or_state =
-                    is_source_or_state(driver_type) ||
-                    (PreserveMemory && driver_type == db::GateType::Memory);
+                const bool source_or_state = is_source_or_state(driver_type) ||
+                                             driver_type == db::GateType::Memory ||
+                                             driver_type == db::GateType::Blackbox;
                 if (!source_or_state && netlist.level[driver] >= netlist.level[gate]) {
                     return db::Status::failure(db::Error::CycleDetected,
                                                "gate " + std::to_string(gate) +

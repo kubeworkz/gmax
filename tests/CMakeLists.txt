@@ -433,8 +433,17 @@ add_test(NAME macro.cli
 # test registers only when both iverilog and vvp are on PATH.
 find_program(GMAX_IVERILOG NAMES iverilog)
 find_program(GMAX_VVP NAMES vvp)
+# WP-514..WP-516: repair analysis, full-design BIST integration and mode DRC,
+# defect-injected verification, memory coverage and ATE vector export.
+add_test(NAME bist.extensions
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:bist_design_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/bist-extensions
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/bist_extensions.cmake)
+
 if(GMAX_IVERILOG AND GMAX_VVP)
-  add_test(NAME bist.rtl
+    add_test(NAME bist.rtl
     COMMAND ${CMAKE_COMMAND}
       -DGMAX_IVERILOG=${GMAX_IVERILOG}
       -DGMAX_VVP=${GMAX_VVP}

@@ -37,6 +37,8 @@ enum class Section : std::uint32_t {
     Memories = 11,
     // 1.8 (WP-501): inserted boundary-scan cells and BSR metadata.
     BoundaryCells = 12,
+    // 1.9 (WP-515): per-module bus port widths.
+    PortWidths = 13,
 };
 
 Status fail(Error error, std::string message) { return Status::failure(error, std::move(message)); }
@@ -504,6 +506,40 @@ std::vector<std::uint8_t> serialize_impl(const Design& design, const FlatNetlist
     std::vector<std::uint8_t> clock_edge = build_clock_edge(design, flat);
     const bool has_memories = memories != nullptr && !memories->empty();
     const bool has_boundary = boundary != nullptr && !boundary->cells.empty();
+    bool has_port_widths = false;
+    for (const Module& module : design.modules) {
+        for (const auto& [port, width] : module.port_widths) {
+            (void)port;
+            if (width > 1) {
+                has_port_widths = true;
+            }
+        }
+    }
+    std::vector<std::uint8_t> port_widths;
+    if (has_port_widths) {
+        Writer widths_writer;
+        std::uint32_t width_count = 0;
+        for (const Module& module : design.modules) {
+            for (const auto& [port, width] : module.port_widths) {
+                (void)port;
+                if (width > 1) {
+                    ++width_count;
+                }
+            }
+        }
+        widths_writer.u32(width_count);
+        for (const Module& module : design.modules) {
+            for (const auto& [port, width] : module.port_widths) {
+                if (width <= 1) {
+                    continue;
+                }
+                widths_writer.u32(table.intern(module.name));
+                widths_writer.u32(table.intern(port));
+                widths_writer.u32(width);
+            }
+        }
+        port_widths = widths_writer.take();
+    }
     std::vector<std::pair<Section, std::vector<std::uint8_t>>> sections;
     sections.emplace_back(Section::Strings, build_strings(table));
     sections.emplace_back(Section::Hierarchy, std::move(hierarchy));
@@ -523,6 +559,9 @@ std::vector<std::uint8_t> serialize_impl(const Design& design, const FlatNetlist
     if (has_boundary) {
         sections.emplace_back(Section::BoundaryCells, build_boundary_cells(*boundary));
     }
+    if (has_port_widths) {
+        sections.emplace_back(Section::PortWidths, std::move(port_widths));
+    }
 
     Writer writer;
     for (const std::uint8_t byte : kMagic) {
@@ -530,7 +569,9 @@ std::vector<std::uint8_t> serialize_impl(const Design& design, const FlatNetlist
     }
     writer.u16(kSchemaMajor);
     std::uint16_t header_minor = kSchemaMinorWithoutConstraints;
-    if (has_boundary) {
+    if (has_port_widths) {
+        header_minor = kSchemaMinorWithPortWidths;
+    } else if (has_boundary) {
         header_minor =
             minor < kSchemaMinorWithBoundaryCells ? kSchemaMinorWithBoundaryCells : minor;
     } else if (has_memories) {
@@ -1315,6 +1356,63 @@ Status parse_boundary_cells(Reader& reader, const Design& design, BoundaryNetlis
     return Status{};
 }
 
+Status parse_port_widths(Reader& reader, const StringTable& strings, Design& design) {
+    const std::uint32_t count = reader.u32();
+    if (!reader.ok()) {
+        return fail(Error::TruncatedFile, "port-widths section ends inside its count");
+    }
+    if (count > reader.remaining() / 12) {
+        return fail(Error::BadPayload,
+                    "port-widths section declares more entries than it can hold");
+    }
+    std::vector<std::pair<std::string, std::string>> seen;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const std::uint32_t module_id = reader.u32();
+        const std::uint32_t port_id = reader.u32();
+        const std::uint32_t width = reader.u32();
+        if (!reader.ok()) {
+            return fail(Error::TruncatedFile, "port-widths section ends inside an entry");
+        }
+        if (!strings.contains(module_id) || !strings.contains(port_id)) {
+            return fail(Error::BadPayload,
+                        "port-widths section names a string id the table does not have");
+        }
+        if (width < 2 || width > (1u << 20)) {
+            return fail(Error::BadPayload, "port-widths section holds an invalid width");
+        }
+        const std::string module_name(strings.at(module_id));
+        const std::string port_name(strings.at(port_id));
+        Module* found = nullptr;
+        for (Module& module : design.modules) {
+            if (module.name == module_name) {
+                found = &module;
+                break;
+            }
+        }
+        if (found == nullptr) {
+            return fail(Error::BadPayload,
+                        "port-widths section names a module that does not exist");
+        }
+        const bool is_port = std::find(found->inputs.begin(), found->inputs.end(), port_name) !=
+                                 found->inputs.end() ||
+                             std::find(found->outputs.begin(), found->outputs.end(), port_name) !=
+                                 found->outputs.end();
+        if (!is_port) {
+            return fail(Error::BadPayload, "port-widths section names a port that does not exist");
+        }
+        const auto key = std::make_pair(module_name, port_name);
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) {
+            return fail(Error::BadPayload, "port-widths section repeats a module port");
+        }
+        seen.push_back(key);
+        found->port_widths[port_name] = width;
+    }
+    if (!reader.at_end()) {
+        return fail(Error::BadPayload, "port-widths section has trailing bytes");
+    }
+    return Status{};
+}
+
 const char* section_name(const Section section) {
     switch (section) {
     case Section::Strings:
@@ -1341,6 +1439,8 @@ const char* section_name(const Section section) {
         return "memories";
     case Section::BoundaryCells:
         return "boundary-cells";
+    case Section::PortWidths:
+        return "port-widths";
     }
     return "unknown";
 }
@@ -1490,11 +1590,11 @@ Status parse(std::span<const std::uint8_t> bytes, Design& design, FlatNetlist& f
                     "file is .dfdb " + std::to_string(major) + ".x; this build reads " +
                         std::to_string(kSchemaMajor) + ".x and needs a converter");
     }
-    if (minor > kSchemaMinorWithBoundaryCells) {
+    if (minor > kSchemaMinorWithPortWidths) {
         return fail(Error::NewerSchema, "file is .dfdb " + std::to_string(major) + "." +
                                             std::to_string(minor) + "; this build writes " +
                                             std::to_string(kSchemaMajor) + "." +
-                                            std::to_string(kSchemaMinorWithBoundaryCells) +
+                                            std::to_string(kSchemaMinorWithPortWidths) +
                                             " and will not read a newer minor");
     }
     if (section_count == 0 || section_count > kMaxSections) {
@@ -1591,6 +1691,7 @@ Status parse(std::span<const std::uint8_t> bytes, Design& design, FlatNetlist& f
         case Section::Constraints:
         case Section::Memories:
         case Section::BoundaryCells:
+        case Section::PortWidths:
             break;
         default:
             return fail(Error::UnknownSection,
@@ -1614,6 +1715,13 @@ Status parse(std::span<const std::uint8_t> bytes, Design& design, FlatNetlist& f
     {
         Reader section = open(*find(Section::Hierarchy));
         const Status status = parse_hierarchy(section, strings, design);
+        if (!status) {
+            return status;
+        }
+    }
+    if (const Entry* entry = find(Section::PortWidths); entry != nullptr) {
+        Reader section = open(*entry);
+        const Status status = parse_port_widths(section, strings, design);
         if (!status) {
             return status;
         }

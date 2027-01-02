@@ -265,8 +265,13 @@ Status DesignDb::flatten() {
     // never reaches indegree zero is part of a real combinational loop, which is
     // reported rather than silently ordered (architecture 6.3).
     const std::size_t gate_count = flat_.gate_count();
+    // A MEMORY macro and a BLACKBOX macro are opaque boundaries: their outputs
+    // are not combinational functions of this cycle's inputs, so a BIST
+    // controller that reads memory data and drives the memory inputs is not a
+    // combinational loop.
     const auto is_sequential = [](GateType type) {
-        return type == GateType::Dff || type == GateType::Dlat || type == GateType::ScanCell;
+        return type == GateType::Dff || type == GateType::Dlat || type == GateType::ScanCell ||
+               type == GateType::Memory || type == GateType::Blackbox;
     };
     std::vector<std::uint32_t> indegree(gate_count, 0);
     std::vector<std::vector<GateId>> consumers(flat_.net_count());

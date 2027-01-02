@@ -68,9 +68,12 @@ parameters `ADDR_W` and `DATA_W` defaulted from the shape:
 - inputs: `clk`, `rst_n`, `start`, `mem_rdata[DATA_W-1:0]`;
 - outputs: `busy`, `done`, `fail`, `signature[31:0]`, `mem_en`, `mem_we`,
   `mem_addr[ADDR_W-1:0]`, `mem_wdata[DATA_W-1:0]`;
-- one March operation per clock cycle;
-- read data is combinational: `mem_rdata` must be valid for `mem_addr` in the
-  cycle `mem_en` is high, and a read samples it on the clock edge;
+- a write takes one clock; a read takes two clocks (request then capture);
+- the read path is synchronous: the request cycle presents `mem_en`, `mem_we`
+  and `mem_addr`, and `mem_rdata` must hold the addressed word in the next
+  cycle for the capture edge;
+- `ControllerOptions::configurable_shape` adds `cfg_addr_mask` and
+  `cfg_data_mask` inputs for the shared WP-515 multi-macro controller;
 - `fail` is sticky for a run and set when a read returns a value that does not
   match its background (`r0`: all zeros, `r1`: all ones; `!==` also catches `X`);
 - `signature` holds the final CRC when `done` rises and keeps it until the next
@@ -88,8 +91,8 @@ controller RTL to `<rtl>`.
 - `<sequence>` is `mats_plus`, `march_c_minus`, or the path of a programmable
   sequence file. A parse error prints the file name and line number and exits 2
   before any RTL is written.
-- The CLI bounds the model to a small memory: `--address-bits` is 1..16 (default
-  4) and `--data-bits` is 1..64 (default 8). A value out of range exits 1.
+- The CLI accepts `--address-bits` 1..24 (default 4) and `--data-bits`
+  1..256 (default 8), matching the SRAM intake. A value out of range exits 1.
 - `--module-name` overrides the generated module name; an invalid identifier
   exits 1.
 - Standard output prints the sequence name, memory shape, operation count, read

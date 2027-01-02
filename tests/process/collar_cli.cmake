@@ -93,14 +93,14 @@ execute_process(
     OUTPUT_VARIABLE out
     ERROR_VARIABLE err)
 expect_exit("${result}" 1 "invalid address bits" "${err}" "${out}")
-check_contains("${err}" "invalid --address-bits '0', expected 1..16" "address bits error")
+check_contains("${err}" "invalid --address-bits '0', expected 1..24" "address bits error")
 execute_process(
-    COMMAND "${GMAX_BINARY}" write_collar "${bad_rtl}" "${bad_report}" --data-bits 65
+    COMMAND "${GMAX_BINARY}" write_collar "${bad_rtl}" "${bad_report}" --data-bits 257
     RESULT_VARIABLE result
     OUTPUT_VARIABLE out
     ERROR_VARIABLE err)
 expect_exit("${result}" 1 "invalid data bits" "${err}" "${out}")
-check_contains("${err}" "invalid --data-bits '65', expected 1..64" "data bits error")
+check_contains("${err}" "invalid --data-bits '257', expected 1..256" "data bits error")
 execute_process(
     COMMAND "${GMAX_BINARY}" write_collar "${bad_rtl}" "${bad_report}" --pipeline-stages 5
     RESULT_VARIABLE result
@@ -223,16 +223,16 @@ expect_exit("${result}" 2 "malformed macro document" "${err}" "${out}")
 check_contains("${err}" "bad_macro.json: field 'address_bits' must be in 1..24"
     "malformed macro document error")
 file(WRITE "${WORK_DIR}/wide_macro.json"
-    "{\"name\":\"wide\",\"address_bits\":17,\"data_bits\":8}\n")
+    "{\"name\":\"wide\",\"address_bits\":25,\"data_bits\":8}\n")
 execute_process(
     COMMAND "${GMAX_BINARY}" write_collar "${macro_bad_rtl}" "${macro_bad_report}"
             --macro "${WORK_DIR}/wide_macro.json"
     RESULT_VARIABLE result
     OUTPUT_VARIABLE out
     ERROR_VARIABLE err)
-expect_exit("${result}" 1 "macro outside collar bounds" "${err}" "${out}")
+expect_exit("${result}" 2 "macro outside collar bounds" "${err}" "${out}")
 check_contains("${err}"
-    "macro 'wide' shape 17 x 8 is outside the write_collar bounds (address bits 1..16, data bits 1..64)"
+    "wide_macro.json: field 'address_bits' must be in 1..24"
     "macro bounds error")
 if(EXISTS "${macro_bad_rtl}" OR EXISTS "${macro_bad_report}")
     message(FATAL_ERROR "a refused macro collar run wrote an output file")

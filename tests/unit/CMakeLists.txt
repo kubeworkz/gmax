@@ -415,3 +415,16 @@ add_executable(full_design_fixture
 target_link_libraries(full_design_fixture PRIVATE gmax_core)
 gmax_set_warnings(full_design_fixture)
 gmax_set_sanitizers(full_design_fixture)
+
+add_executable(bist_extensions_test
+  bist_extensions_test.cpp)
+target_link_libraries(bist_extensions_test PRIVATE gmax_core)
+gmax_set_warnings(bist_extensions_test)
+gmax_set_sanitizers(bist_extensions_test)
+add_test(NAME bist_extensions COMMAND bist_extensions_test)
+
+add_executable(bist_design_fixture
+  bist_design_fixture.cpp)
+target_link_libraries(bist_design_fixture PRIVATE gmax_core)
+gmax_set_warnings(bist_design_fixture)
+gmax_set_sanitizers(bist_design_fixture)
