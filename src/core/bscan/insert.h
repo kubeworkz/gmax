@@ -17,7 +17,11 @@ namespace gmax::bscan {
 // between the pad net and the core port. Cell 0 is nearest TDO and the highest
 // index receives TDI. Every cell also carries the named capture/shift/update
 // test-mode nets; a three-state or bidir cell connects its control cell output
-// as the last fanin.
+// as the last fanin. The same pass adds the WP-502 TAP controller and
+// instruction register as primitive gates on tck/tms/tdi/tdo and optional
+// trst_n, drives the test-mode nets from the TAP instruction decode, and drives
+// tdo from the TAP mux. Cell 0's shift-out is the named net
+// bscan_bsr_shift_out, which feeds the TAP tdo mux.
 //
 // BoundaryCell gate fanin layout:
 //   0 functional data (input cell: pad net; output/bidir cell: core net)
@@ -40,6 +44,8 @@ struct NetlistInsertResult {
     BoundaryScan bsr;
     std::uint32_t bsr_hash = 0;
     std::size_t cells = 0;
+    bool tap_inserted = false;
+    std::uint32_t ir_length = 0;
 };
 
 NetlistInsertResult insert_bsr_netlist(const db::DesignDb& input, const PackageMap& package,

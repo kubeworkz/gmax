@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/bscan/bsdl.h"
@@ -394,7 +395,47 @@ void test_drc_and_verify(const db::Design& design, const bscan::BoundaryScan& bs
     const bscan::VerifyReport report =
         bscan::verify_bscan(design, bsr, board.board, bsdl_options, {tap}, clean);
     expect(report.ok, "verification passes on the clean fixture");
-    expect(report.checks.size() == 8, "verification reports eight checks");
+    expect(report.checks.size() == 9, "verification reports nine checks");
+    bool insertion_ok = false;
+    for (const bscan::VerifyCheck& check : report.checks) {
+        if (check.name == "bscan-insertion" && check.ok &&
+            check.detail.find("replayed 5 vectors") != std::string::npos &&
+            check.detail.find("not claimed") != std::string::npos) {
+            insertion_ok = true;
+        }
+    }
+    expect(insertion_ok, "verification reports inserted-netlist replay without a bypass claim");
+    // Swap two input ports in the insert map so the inserted netlist samples a
+    // different input than the one the BSR vectors expect.
+    bscan::PackageReadResult swapped = bscan::read_package_map(package_json());
+    expect(swapped.ok, "swapped package map parses");
+    if (swapped.ok) {
+        std::string* first = nullptr;
+        std::string* second = nullptr;
+        for (bscan::PackagePin& pin : swapped.map.pins) {
+            if (pin.pin == "1") {
+                first = &pin.port;
+            } else if (pin.pin == "3") {
+                second = &pin.port;
+            }
+        }
+        expect(first != nullptr && second != nullptr, "swap target pins exist");
+        if (first != nullptr && second != nullptr) {
+            std::swap(*first, *second);
+            const bscan::VerifyReport mismatched = bscan::verify_bscan(
+                design, bsr, board.board, bsdl_options, {tap}, clean, &swapped.map);
+            expect(!mismatched.ok, "verification fails when inserted replay disagrees");
+            bool insertion_failed = false;
+            for (const bscan::VerifyCheck& check : mismatched.checks) {
+                if (check.name == "bscan-insertion" && !check.ok &&
+                    check.detail.find("inserted netlist capture mismatch") != std::string::npos) {
+                    insertion_failed = true;
+                }
+            }
+            expect(insertion_failed,
+                   "bscan-insertion fails on an inserted-netlist capture mismatch");
+        }
+    }
     expect(report.detected_faults == 3 && report.faults == 3, "all three board faults detected");
     expect(bscan::verify_json(report).find("\"ok\":true") != std::string::npos,
            "verification JSON reports ok");

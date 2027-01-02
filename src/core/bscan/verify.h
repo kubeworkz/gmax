@@ -14,8 +14,10 @@ namespace gmax::bscan {
 
 // WP-506: boundary-scan verification. Runs the TAP FSM and IDCODE/instruction
 // scans, validates the BSDL, generates and replays the EXTEST and
-// SAMPLE/PRELOAD vectors against the board model with every injected fault, and
-// reports the boundary-scan DRC result.
+// SAMPLE/PRELOAD vectors against the board model with every injected fault,
+// inserts the boundary-scan netlist and replays the generated vectors on the
+// inserted netlist through the TAP, and reports the boundary-scan DRC result.
+// The inserted-netlist replay does not prove functional-mode bypass equivalence.
 
 struct VerifyCheck {
     std::string name;
@@ -32,7 +34,8 @@ struct VerifyReport {
 
 VerifyReport verify_bscan(const db::Design& design, const BoundaryScan& bsr,
                           const BoardModel& board, const BsdlOptions& bsdl_options,
-                          const std::vector<TapConfig>& tap_cases, const Report& drc_report);
+                          const std::vector<TapConfig>& tap_cases, const Report& drc_report,
+                          const PackageMap* package_map = nullptr);
 std::string verify_json(const VerifyReport& report);
 
 }  // namespace gmax::bscan

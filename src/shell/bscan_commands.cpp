@@ -253,6 +253,7 @@ ExitCode insert_bscan_netlist_handler(const Invocation& invocation, std::ostream
     out << "package: " << package.package << '\n';
     out << "boundary cells: " << result.cells << '\n';
     out << "boundary hash: " << report::hex32(result.bsr_hash) << '\n';
+    out << "tap: inserted (IR length " << result.ir_length << ")\n";
     out << "design: " << output_path << '\n';
     out << "report: " << report_path << '\n';
     return ExitCode::Success;
@@ -484,8 +485,8 @@ ExitCode verify_bscan_handler(const Invocation& invocation, std::ostream& out, s
     if (const OptionValue* option = find_option(invocation, "entity")) {
         options.entity = option->value;
     }
-    const bscan::VerifyReport report =
-        bscan::verify_bscan(database.design(), bsr.bsr, board.board, options, {tap}, drc_report);
+    const bscan::VerifyReport report = bscan::verify_bscan(database.design(), bsr.bsr, board.board,
+                                                           options, {tap}, drc_report, &package);
     const db::Status written = report::write_text(report_path, bscan::verify_json(report));
     if (!written.ok()) {
         err << "gmax: cannot write verification report '" << report_path

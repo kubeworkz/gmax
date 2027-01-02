@@ -235,6 +235,57 @@ test hashes and the CI run identity below no longer describe it.
 > the pack's bytes, so the `cc37d579…` hash above still identifies the pack
 > at `3942c65` only.
 
+> **Note, 2027-01-01 — plan revision v0.21 records the `bscan-insertion` check.**
+> Plan v0.21 adds the `bscan-insertion` check to `verify_bscan`. It runs the
+> insertion pass, replays the generated EXTEST and SAMPLE/PRELOAD vectors on
+> the inserted netlist through the TAP, and compares captured compare bits and
+> shifted-in drive bits. The check does not claim functional-mode bypass
+> equivalence; that proof stays open until `bscan_shift`, control cells and
+> the TAP are covered. TBD-13 remains open, so G5.1 stays not met. Plan v0.21
+> hashes to `sha256:ccd3653efd77632528b87777c9ea750c43876bfb2aa001974d4b710594372c04`. No scope, package, gate criterion,
+> effort or capacity figure changed; the signed baseline stays v0.9 and the
+> decision, waivers, criterion table and signatures are unchanged. This note
+> changes the pack's bytes, so the `cc37d579…` hash above still identifies
+> the pack at `3942c65` only.
+
+> **Note, 2027-01-01 — plan revision v0.20 records the clocked TAP netlist test and fixes.**
+> Plan v0.20 records the clocked gate-level simulation test for the inserted
+> TAP netlist against `TapModel` (reset, state transitions, IR
+> capture/shift/update and `tdo` selection) and the netlist fixes: IR update
+> reset presets IDCODE or BYPASS, capture and update use next-state decode,
+> and boundary shift register flops drive the shift chain and
+> `bscan_bsr_shift_out`. The functional-mode bypass equivalence proof and
+> TBD-13 remain open, so G5.1 stays not met. Plan v0.20 hashes to
+> `sha256:868432277001b3435082acaea68d6f298be035492ba628851e227c6ef414bc26`. No scope, package, gate criterion, effort or
+> capacity figure changed; the signed baseline stays v0.9 and the decision,
+> waivers, criterion table and signatures are unchanged. This note changes
+> the pack's bytes, so the `cc37d579…` hash above still identifies the pack
+> at `3942c65` only.
+
+> **Note, 2027-01-01 — plan revision v0.19 corrected the bypass status wording.**
+> Plan v0.19 records that the `bscan_insert` unit test checks only the
+> zero-test-mode path on the fixture. It does not prove that `bscan_shift`,
+> control cells or the TAP preserve functional behavior. The G5.1
+> functional-mode bypass equivalence proof remains open, so G5.1 stays not
+> met. Plan v0.19 hashes to `sha256:3201f239f3712c96e746d8073bc8a98da745b33f23a32b52e5e8e3bc62902b66`. No scope, package, gate
+> criterion, effort or capacity figure changed; the signed baseline stays
+> v0.9 and the decision, waivers, criterion table and signatures are
+> unchanged. This note changes the pack's bytes, so the `cc37d579…` hash
+> above still identifies the pack at `3942c65` only.
+
+> **Note, 2027-01-01 — plan revision v0.18 recorded for the WP-502 TAP netlist insertion implementation.**
+> Plan v0.18 records the WP-502 TAP controller and instruction register netlist
+> insertion on fixtures: TAP state and instruction-register flops, instruction
+> decode driving the boundary test-mode nets, BYPASS and IDCODE registers, the
+> TAP `tdo` mux and structural unit and CLI tests. The functional-mode bypass
+> equivalence proof, clocked gate-level simulation of the inserted TAP and
+> TBD-13 remain open, so G5.1 stays not met. Plan v0.18 hashes to
+> `sha256:3871b762ae89c0843d3bb67dcb6a3b4fad343af2b496aab4b24869c4a161434d`. No scope, package, gate criterion, effort or
+> capacity figure changed; the signed baseline stays v0.9 and the decision,
+> waivers, criterion table and signatures are unchanged. This note changes
+> the pack's bytes, so the `cc37d579…` hash above still identifies the pack
+> at `3942c65` only.
+
 > **Note, 2027-01-01 — required-check snapshot re-pin for the WP-106 slice 3 CI job.**
 > `docs/gates/G0-branch-protection.json` (`c5525d0c` → `abc0e0c5`) now lists
 > the `clang libFuzzer` job as an eleventh required context on `main`, with
@@ -290,7 +341,7 @@ signed v0.9 pin by design):
 | `docs/adr/ADR-009-sat-integration.md` | `9c15584c361586de8e9205421ea696ffd9281a741d52a640ce55e5c0d8437b9a` |
 | `docs/adr/ADR-010-pattern-ir.md` | `a97521ab3ac649f56538f6ccd69f0319af715fd9d9da0d40afd35fe5317f7938` |
 | `docs/adr/ADR-011-deterministic-threading.md` | `57e5549e2d4dea01f06de1351cef3b9211b5175f791ef78418860f22b8c940fc` |
-| `dft-atpg-implementation-plan.md` | `7862006e8ff8a3a54218a37c2f990e749cc8674da09ef9c74d1d83c746b06bef` (v0.9, the signed baseline; v0.17 is `06779643…`) |
+| `dft-atpg-implementation-plan.md` | `7862006e8ff8a3a54218a37c2f990e749cc8674da09ef9c74d1d83c746b06bef` (v0.9, the signed baseline; v0.21 is `ccd3653e…`) |
 
 Flow content identities (stable across checkout paths after the Yosys
 source-name normalization):
