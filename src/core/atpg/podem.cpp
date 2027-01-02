@@ -22,7 +22,8 @@ Logic5 opposite_binary(const Logic5 value) {
 
 bool is_source_or_state(const db::GateType type) {
     return type == db::GateType::Pi || type == db::GateType::Dff || type == db::GateType::Dlat ||
-           type == db::GateType::ScanCell || type == db::GateType::Blackbox;
+           type == db::GateType::ScanCell || type == db::GateType::Blackbox ||
+           type == db::GateType::Memory;
 }
 
 constexpr Logic5 kUnknown = Logic5::X;
@@ -116,7 +117,8 @@ class PodemSearch {
             } else if (netlist_.driver[net] != db::kPrimaryInput &&
                        netlist_.driver[net] != db::kInvalidId &&
                        netlist_.driver[net] < netlist_.gate_count() &&
-                       netlist_.type[netlist_.driver[net]] == db::GateType::ScanCell) {
+                       (netlist_.type[netlist_.driver[net]] == db::GateType::ScanCell ||
+                        netlist_.type[netlist_.driver[net]] == db::GateType::Memory)) {
                 ppi_[net] = 1;
             }
         }
@@ -389,6 +391,8 @@ class PodemSearch {
         case db::GateType::Not:
         case db::GateType::Po:
             return fanin_count(gate) == 1 ? PropagationStatus::Success : PropagationStatus::Blocked;
+        case db::GateType::BoundaryCell:
+            return fanin_count(gate) >= 1 ? PropagationStatus::Success : PropagationStatus::Blocked;
         case db::GateType::Mux2: {
             if (fanin_count(gate) != 3) {
                 return PropagationStatus::Blocked;
@@ -467,6 +471,7 @@ class PodemSearch {
         case db::GateType::Dlat:
         case db::GateType::Pi:
         case db::GateType::Blackbox:
+        case db::GateType::Memory:
         case db::GateType::ScanCell:
             return PropagationStatus::Blocked;
         }
@@ -602,6 +607,11 @@ class PodemSearch {
                 return Backtrace{BacktraceStatus::Conflict, db::kInvalidId, Logic5::X};
             }
             return backtrace(fanin(gate, 0), desired, false);
+        case db::GateType::BoundaryCell:
+            if (count < 1) {
+                return Backtrace{BacktraceStatus::Conflict, db::kInvalidId, Logic5::X};
+            }
+            return backtrace(fanin(gate, 0), desired, false);
         case db::GateType::Not:
             if (count != 1) {
                 return Backtrace{BacktraceStatus::Conflict, db::kInvalidId, Logic5::X};
@@ -698,6 +708,7 @@ class PodemSearch {
         case db::GateType::Dlat:
         case db::GateType::Pi:
         case db::GateType::Blackbox:
+        case db::GateType::Memory:
         case db::GateType::ScanCell:
             return Backtrace{BacktraceStatus::Conflict, db::kInvalidId, Logic5::X};
         }

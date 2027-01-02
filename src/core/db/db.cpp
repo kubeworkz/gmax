@@ -24,6 +24,15 @@ const Module* find_module(const Design& design, const std::string_view name) {
     return nullptr;
 }
 
+const MemoryMacro* DesignDb::find_memory(const std::string_view name) const {
+    for (const MemoryMacro& memory : memories_) {
+        if (memory.name == name) {
+            return &memory;
+        }
+    }
+    return nullptr;
+}
+
 namespace {
 
 std::string parent_of(const std::string& path) {
@@ -43,6 +52,15 @@ Status DesignDb::flatten() {
               [](const Module& a, const Module& b) { return a.name < b.name; });
     std::sort(design_.instances.begin(), design_.instances.end(),
               [](const Instance& a, const Instance& b) { return a.path < b.path; });
+    std::sort(memories_.begin(), memories_.end(),
+              [](const MemoryMacro& a, const MemoryMacro& b) { return a.name < b.name; });
+    std::sort(boundary_.cells.begin(), boundary_.cells.end(),
+              [](const BoundaryCellRecord& a, const BoundaryCellRecord& b) {
+                  if (a.index != b.index) {
+                      return a.index < b.index;
+                  }
+                  return a.gate < b.gate;
+              });
     for (Module& module : design_.modules) {
         std::sort(module.gates.begin(), module.gates.end(),
                   [](const Gate& a, const Gate& b) { return a.name < b.name; });
@@ -145,21 +163,25 @@ Status DesignDb::flatten() {
 
             for (const Gate& gate : module.gates) {
                 const bool has_async = !gate.async_clear.empty() || !gate.async_preset.empty();
-                if (has_async && gate.type != GateType::Dff && gate.type != GateType::Dlat) {
-                    return Status::failure(
-                        Error::BadPayload,
-                        "gate '" + gate.name +
-                            "' carries an asynchronous control but is not a DFF or DLAT");
-                }
-                if (!gate.enable.empty() && gate.type != GateType::Dff) {
+                if (has_async && gate.type != GateType::Dff && gate.type != GateType::Dlat &&
+                    gate.type != GateType::ScanCell) {
                     return Status::failure(Error::BadPayload,
                                            "gate '" + gate.name +
-                                               "' carries an enable but is not a DFF");
+                                               "' carries an asynchronous control but is not a "
+                                               "DFF, DLAT or SCAN_CELL");
                 }
-                if (gate.clock_edge == ClockEdge::Falling && gate.type != GateType::Dff) {
+                if (!gate.enable.empty() && gate.type != GateType::Dff &&
+                    gate.type != GateType::ScanCell) {
                     return Status::failure(Error::BadPayload,
                                            "gate '" + gate.name +
-                                               "' has a falling clock edge but is not a DFF");
+                                               "' carries an enable but is not a DFF or SCAN_CELL");
+                }
+                if (gate.clock_edge == ClockEdge::Falling && gate.type != GateType::Dff &&
+                    gate.type != GateType::ScanCell) {
+                    return Status::failure(Error::BadPayload,
+                                           "gate '" + gate.name +
+                                               "' has a falling clock edge but is not a DFF or "
+                                               "SCAN_CELL");
                 }
                 for (const std::string* control :
                      {&gate.enable, &gate.async_clear, &gate.async_preset}) {
@@ -243,8 +265,13 @@ Status DesignDb::flatten() {
     // never reaches indegree zero is part of a real combinational loop, which is
     // reported rather than silently ordered (architecture 6.3).
     const std::size_t gate_count = flat_.gate_count();
+    // A MEMORY macro and a BLACKBOX macro are opaque boundaries: their outputs
+    // are not combinational functions of this cycle's inputs, so a BIST
+    // controller that reads memory data and drives the memory inputs is not a
+    // combinational loop.
     const auto is_sequential = [](GateType type) {
-        return type == GateType::Dff || type == GateType::Dlat || type == GateType::ScanCell;
+        return type == GateType::Dff || type == GateType::Dlat || type == GateType::ScanCell ||
+               type == GateType::Memory || type == GateType::Blackbox;
     };
     std::vector<std::uint32_t> indegree(gate_count, 0);
     std::vector<std::vector<GateId>> consumers(flat_.net_count());
@@ -285,12 +312,14 @@ Status DesignDb::flatten() {
                                                          std::to_string(gate_count - processed) +
                                                          " gate(s) cannot be ordered");
     }
+    flat_.boundary_cells = boundary_.cells;
     return Status{};
 }
 
 Status DesignDb::save(const std::string& path) const {
-    const std::vector<std::uint8_t> bytes =
-        dfdb::serialize(design_, flat_, strings_, constraints_.present ? &constraints_ : nullptr);
+    const std::vector<std::uint8_t> bytes = dfdb::serialize(
+        design_, flat_, strings_, constraints_.present ? &constraints_ : nullptr,
+        memories_.empty() ? nullptr : &memories_, boundary_.cells.empty() ? nullptr : &boundary_);
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out) {
         return Status::failure(Error::IoError, "cannot open '" + path + "' for writing");
@@ -322,7 +351,8 @@ Status DesignDb::load(const std::string& path, DesignDb& out) {
     if (!in) {
         return Status::failure(Error::IoError, "cannot read '" + path + "'");
     }
-    return dfdb::parse(bytes, out.design_, out.flat_, out.strings_, &out.constraints_);
+    return dfdb::parse(bytes, out.design_, out.flat_, out.strings_, &out.constraints_,
+                       &out.memories_, &out.boundary_);
 }
 
 }  // namespace gmax::db

@@ -1,6 +1,6 @@
 # G0.3 / ADR-011: the same c432 flow run with one worker thread and with four
-# must write byte-identical coverage and manifests that differ only in the
-# recorded worker count. The wall-clock budget is disabled so a timeout cannot
+# must write byte-identical coverage, patterns and manifests that differ only in
+# the recorded worker count. The wall-clock budget is disabled so a timeout cannot
 # mask a merge-order defect. GMAX_G0_3_GATE=1 makes a missing pinned Yosys a
 # hard failure instead of a skip, mirroring the G0.2 gate.
 foreach(required GMAX_BINARY GMAX_SOURCE_DIR WORK_DIR GMAX_REPORTS_DIR)
@@ -46,6 +46,7 @@ run_gmax(0 write_faults "${c432_dfdb}" "${c432_faults}")
 set(report "${WORK_DIR}/report")
 set(one_coverage "${WORK_DIR}/coverage.one.json")
 set(one_manifest "${WORK_DIR}/manifest.one.json")
+set(one_patterns "${WORK_DIR}/patterns.one.json")
 run_gmax(0 run_atpg "${c432_dfdb}" "${c432_faults}" 100000 0 --threads 1 "${report}")
 if(NOT GMAX_OUT MATCHES "detected: 479" OR NOT GMAX_OUT MATCHES "untestable: 5")
     message(FATAL_ERROR "one-thread c432 run did not reach the expected coverage:\n${GMAX_OUT}")
@@ -54,7 +55,10 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E copy "${report}/coverage.json" "${
     RESULT_VARIABLE copy_coverage)
 execute_process(COMMAND "${CMAKE_COMMAND}" -E copy "${report}/manifest.json" "${one_manifest}"
     RESULT_VARIABLE copy_manifest)
-if(NOT copy_coverage STREQUAL "0" OR NOT copy_manifest STREQUAL "0")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E copy "${report}/patterns.json" "${one_patterns}"
+    RESULT_VARIABLE copy_patterns)
+if(NOT copy_coverage STREQUAL "0" OR NOT copy_manifest STREQUAL "0"
+   OR NOT copy_patterns STREQUAL "0")
     message(FATAL_ERROR "cannot preserve the one-thread reports")
 endif()
 
@@ -62,14 +66,21 @@ run_gmax(0 run_atpg "${c432_dfdb}" "${c432_faults}" 100000 0 --threads 4 "${repo
 if(NOT GMAX_OUT MATCHES "detected: 479" OR NOT GMAX_OUT MATCHES "untestable: 5")
     message(FATAL_ERROR "four-thread c432 run did not reach the expected coverage:\n${GMAX_OUT}")
 endif()
-if(NOT EXISTS "${report}/coverage.json" OR NOT EXISTS "${report}/manifest.json")
-    message(FATAL_ERROR "missing coverage.json or manifest.json in ${report}")
+if(NOT EXISTS "${report}/coverage.json" OR NOT EXISTS "${report}/manifest.json"
+   OR NOT EXISTS "${report}/patterns.json")
+    message(FATAL_ERROR "missing coverage.json, patterns.json or manifest.json in ${report}")
 endif()
 
 file(READ "${one_coverage}" coverage_one)
 file(READ "${report}/coverage.json" coverage_four)
 if(NOT "${coverage_one}" STREQUAL "${coverage_four}")
     message(FATAL_ERROR "coverage.json differs between the 1-thread and 4-thread runs")
+endif()
+
+file(READ "${one_patterns}" patterns_one)
+file(READ "${report}/patterns.json" patterns_four)
+if(NOT "${patterns_one}" STREQUAL "${patterns_four}")
+    message(FATAL_ERROR "patterns.json differs between the 1-thread and 4-thread runs")
 endif()
 
 file(READ "${one_manifest}" manifest_one)
@@ -100,8 +111,13 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E copy "${report}/coverage.json"
     "${GMAX_REPORTS_DIR}/threads/four/coverage.json" RESULT_VARIABLE copy_four_coverage)
 execute_process(COMMAND "${CMAKE_COMMAND}" -E copy "${report}/manifest.json"
     "${GMAX_REPORTS_DIR}/threads/four/manifest.json" RESULT_VARIABLE copy_four_manifest)
+execute_process(COMMAND "${CMAKE_COMMAND}" -E copy "${one_patterns}"
+    "${GMAX_REPORTS_DIR}/threads/one/patterns.json" RESULT_VARIABLE copy_one_patterns)
+execute_process(COMMAND "${CMAKE_COMMAND}" -E copy "${report}/patterns.json"
+    "${GMAX_REPORTS_DIR}/threads/four/patterns.json" RESULT_VARIABLE copy_four_patterns)
 if(NOT copy_one_coverage STREQUAL "0" OR NOT copy_one_manifest STREQUAL "0"
-   OR NOT copy_four_coverage STREQUAL "0" OR NOT copy_four_manifest STREQUAL "0")
+   OR NOT copy_four_coverage STREQUAL "0" OR NOT copy_four_manifest STREQUAL "0"
+   OR NOT copy_one_patterns STREQUAL "0" OR NOT copy_four_patterns STREQUAL "0")
     message(FATAL_ERROR "cannot preserve the thread determinism reports")
 endif()
 

@@ -33,6 +33,12 @@ enum class Section : std::uint32_t {
     // a database without attached constraints is still written as 1.3 and has
     // no such section; a 1.4 file always carries one.
     Constraints = 10,
+    // 1.7 (WP-511): per-macro SRAM metadata attached to the design database.
+    Memories = 11,
+    // 1.8 (WP-501): inserted boundary-scan cells and BSR metadata.
+    BoundaryCells = 12,
+    // 1.9 (WP-515): per-module bus port widths.
+    PortWidths = 13,
 };
 
 Status fail(Error error, std::string message) { return Status::failure(error, std::move(message)); }
@@ -430,11 +436,66 @@ std::vector<std::uint8_t> build_constraints(const Constraints& constraints,
     return writer.take();
 }
 
+// WP-511: plain text records sorted by macro name, like constraints, so a
+// database without memories keeps its strings section unchanged.
+std::vector<std::uint8_t> build_memories(const std::vector<MemoryMacro>& memories) {
+    std::vector<MemoryMacro> sorted = memories;
+    std::sort(sorted.begin(), sorted.end(), [](const MemoryMacro& left, const MemoryMacro& right) {
+        return left.name < right.name;
+    });
+    Writer writer;
+    writer.u32(static_cast<std::uint32_t>(sorted.size()));
+    for (const MemoryMacro& macro : sorted) {
+        writer.text(macro.name);
+        writer.u32(macro.address_bits);
+        writer.u32(macro.data_bits);
+        writer.text(macro.pins.clock);
+        writer.text(macro.pins.enable);
+        writer.text(macro.pins.write_enable);
+        writer.text(macro.pins.address);
+        writer.text(macro.pins.write_data);
+        writer.text(macro.pins.read_data);
+    }
+    return writer.take();
+}
+
+// WP-501: plain text records sorted by BSR index, like memories, so a database
+// without boundary cells keeps its strings and minor unchanged.
+std::vector<std::uint8_t> build_boundary_cells(const BoundaryNetlist& boundary) {
+    std::vector<BoundaryCellRecord> sorted = boundary.cells;
+    std::sort(sorted.begin(), sorted.end(),
+              [](const BoundaryCellRecord& left, const BoundaryCellRecord& right) {
+                  if (left.index != right.index) {
+                      return left.index < right.index;
+                  }
+                  return left.gate < right.gate;
+              });
+    Writer writer;
+    writer.text(boundary.package);
+    writer.u32(static_cast<std::uint32_t>(sorted.size()));
+    for (const BoundaryCellRecord& cell : sorted) {
+        writer.u32(cell.index);
+        writer.text(cell.gate);
+        writer.text(cell.pin);
+        writer.text(cell.port);
+        writer.text(cell.direction);
+        writer.text(cell.cell_type);
+        writer.text(cell.control_port);
+        writer.u32(static_cast<std::uint32_t>(cell.control_index));
+        writer.u8(cell.is_control ? 1u : 0u);
+    }
+    return writer.take();
+}
+
 }  // namespace
 
-std::vector<std::uint8_t> serialize(const Design& design, const FlatNetlist& flat,
-                                    const StringTable& strings, const Constraints* constraints,
-                                    const std::uint16_t minor) {
+namespace {
+
+std::vector<std::uint8_t> serialize_impl(const Design& design, const FlatNetlist& flat,
+                                         const StringTable& strings, const Constraints* constraints,
+                                         const std::vector<MemoryMacro>* memories,
+                                         const BoundaryNetlist* boundary,
+                                         const std::uint16_t minor) {
     StringTable table = strings;
 
     // Hierarchy first: interning its names grows the table the strings section
@@ -443,6 +504,42 @@ std::vector<std::uint8_t> serialize(const Design& design, const FlatNetlist& fla
     std::vector<std::uint8_t> async = build_control_section(design, flat, table, kAsyncColumns);
     std::vector<std::uint8_t> enable = build_control_section(design, flat, table, kEnableColumns);
     std::vector<std::uint8_t> clock_edge = build_clock_edge(design, flat);
+    const bool has_memories = memories != nullptr && !memories->empty();
+    const bool has_boundary = boundary != nullptr && !boundary->cells.empty();
+    bool has_port_widths = false;
+    for (const Module& module : design.modules) {
+        for (const auto& [port, width] : module.port_widths) {
+            (void)port;
+            if (width > 1) {
+                has_port_widths = true;
+            }
+        }
+    }
+    std::vector<std::uint8_t> port_widths;
+    if (has_port_widths) {
+        Writer widths_writer;
+        std::uint32_t width_count = 0;
+        for (const Module& module : design.modules) {
+            for (const auto& [port, width] : module.port_widths) {
+                (void)port;
+                if (width > 1) {
+                    ++width_count;
+                }
+            }
+        }
+        widths_writer.u32(width_count);
+        for (const Module& module : design.modules) {
+            for (const auto& [port, width] : module.port_widths) {
+                if (width <= 1) {
+                    continue;
+                }
+                widths_writer.u32(table.intern(module.name));
+                widths_writer.u32(table.intern(port));
+                widths_writer.u32(width);
+            }
+        }
+        port_widths = widths_writer.take();
+    }
     std::vector<std::pair<Section, std::vector<std::uint8_t>>> sections;
     sections.emplace_back(Section::Strings, build_strings(table));
     sections.emplace_back(Section::Hierarchy, std::move(hierarchy));
@@ -456,13 +553,36 @@ std::vector<std::uint8_t> serialize(const Design& design, const FlatNetlist& fla
     if (constraints != nullptr) {
         sections.emplace_back(Section::Constraints, build_constraints(*constraints, minor));
     }
+    if (has_memories) {
+        sections.emplace_back(Section::Memories, build_memories(*memories));
+    }
+    if (has_boundary) {
+        sections.emplace_back(Section::BoundaryCells, build_boundary_cells(*boundary));
+    }
+    if (has_port_widths) {
+        sections.emplace_back(Section::PortWidths, std::move(port_widths));
+    }
 
     Writer writer;
     for (const std::uint8_t byte : kMagic) {
         writer.u8(byte);
     }
     writer.u16(kSchemaMajor);
-    writer.u16(constraints != nullptr ? minor : kSchemaMinorWithoutConstraints);
+    std::uint16_t header_minor = kSchemaMinorWithoutConstraints;
+    if (has_port_widths) {
+        header_minor = kSchemaMinorWithPortWidths;
+    } else if (has_boundary) {
+        header_minor =
+            minor < kSchemaMinorWithBoundaryCells ? kSchemaMinorWithBoundaryCells : minor;
+    } else if (has_memories) {
+        header_minor = minor < kSchemaMinorWithMemories ? kSchemaMinorWithMemories : minor;
+        if (header_minor > kSchemaMinorWithMemories) {
+            header_minor = kSchemaMinorWithMemories;
+        }
+    } else if (constraints != nullptr) {
+        header_minor = minor > kSchemaMinor ? kSchemaMinor : minor;
+    }
+    writer.u16(header_minor);
     writer.u32(kEndianMarker);
     writer.u32(static_cast<std::uint32_t>(sections.size()));
 
@@ -479,6 +599,28 @@ std::vector<std::uint8_t> serialize(const Design& design, const FlatNetlist& fla
         writer.raw(payload.data(), payload.size());
     }
     return writer.take();
+}
+
+}  // namespace
+
+std::vector<std::uint8_t> serialize(const Design& design, const FlatNetlist& flat,
+                                    const StringTable& strings, const Constraints* constraints,
+                                    const std::uint16_t minor) {
+    return serialize_impl(design, flat, strings, constraints, nullptr, nullptr, minor);
+}
+
+std::vector<std::uint8_t> serialize(const Design& design, const FlatNetlist& flat,
+                                    const StringTable& strings, const Constraints* constraints,
+                                    const std::vector<MemoryMacro>* memories,
+                                    const std::uint16_t minor) {
+    return serialize_impl(design, flat, strings, constraints, memories, nullptr, minor);
+}
+
+std::vector<std::uint8_t> serialize(const Design& design, const FlatNetlist& flat,
+                                    const StringTable& strings, const Constraints* constraints,
+                                    const std::vector<MemoryMacro>* memories,
+                                    const BoundaryNetlist* boundary, const std::uint16_t minor) {
+    return serialize_impl(design, flat, strings, constraints, memories, boundary, minor);
 }
 
 namespace {
@@ -563,7 +705,7 @@ Status parse_hierarchy(Reader& reader, const StringTable& strings, Design& desig
         for (std::uint32_t g = 0; g < gate_count; ++g) {
             Gate gate;
             const std::uint8_t raw_type = reader.u8();
-            if (raw_type > static_cast<std::uint8_t>(GateType::ScanCell)) {
+            if (raw_type > static_cast<std::uint8_t>(GateType::BoundaryCell)) {
                 return fail(Error::BadPayload, "hierarchy section holds an unknown gate type");
             }
             gate.type = static_cast<GateType>(raw_type);
@@ -652,7 +794,7 @@ Status parse_gates(Reader& reader, FlatNetlist& flat) {
     flat.type.resize(gate_count);
     for (GateType& type : flat.type) {
         const std::uint8_t raw = reader.u8();
-        if (raw > static_cast<std::uint8_t>(GateType::ScanCell)) {
+        if (raw > static_cast<std::uint8_t>(GateType::BoundaryCell)) {
             return fail(Error::BadPayload, "gates section holds an unknown gate type");
         }
         type = static_cast<GateType>(raw);
@@ -1086,6 +1228,191 @@ Status parse_constraints(Reader& reader, Constraints& constraints, const std::ui
     return Status{};
 }
 
+Status parse_memories(Reader& reader, const Design& design, std::vector<MemoryMacro>& out) {
+    out.clear();
+    const std::uint32_t count = reader.u32();
+    if (!reader.ok()) {
+        return fail(Error::TruncatedFile, "memories section ends inside its count");
+    }
+    if (count > reader.remaining() / 4) {
+        return fail(Error::BadPayload, "memories section declares more macros than it can hold");
+    }
+    out.reserve(count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        MemoryMacro macro;
+        macro.name = reader.text();
+        macro.address_bits = reader.u32();
+        macro.data_bits = reader.u32();
+        macro.pins.clock = reader.text();
+        macro.pins.enable = reader.text();
+        macro.pins.write_enable = reader.text();
+        macro.pins.address = reader.text();
+        macro.pins.write_data = reader.text();
+        macro.pins.read_data = reader.text();
+        if (!reader.ok()) {
+            return fail(Error::TruncatedFile, "memories section ends inside a macro record");
+        }
+        if (!valid_memory_macro(macro)) {
+            return fail(Error::BadPayload, "memories section holds an invalid macro record");
+        }
+        for (const MemoryMacro& existing : out) {
+            if (existing.name == macro.name) {
+                return fail(Error::BadPayload, "memories section holds a duplicate macro name");
+            }
+        }
+        const Module* module = find_module(design, macro.name);
+        if (module == nullptr) {
+            return fail(Error::BadPayload,
+                        "memory macro '" + macro.name + "' has no module in the design");
+        }
+        bool has_memory_gate = false;
+        for (const Gate& gate : module->gates) {
+            if (gate.type == GateType::Memory) {
+                has_memory_gate = true;
+                break;
+            }
+        }
+        if (!has_memory_gate) {
+            return fail(Error::BadPayload, "memory macro '" + macro.name + "' has no MEMORY gates");
+        }
+        out.push_back(std::move(macro));
+    }
+    if (!reader.at_end()) {
+        return fail(Error::BadPayload, "memories section has trailing bytes");
+    }
+    return Status{};
+}
+
+Status parse_boundary_cells(Reader& reader, const Design& design, BoundaryNetlist& out) {
+    out = BoundaryNetlist{};
+    out.package = reader.text();
+    const std::uint32_t count = reader.u32();
+    if (!reader.ok()) {
+        return fail(Error::TruncatedFile, "boundary-cells section ends inside its header");
+    }
+    if (count > reader.remaining() / 33) {
+        return fail(Error::BadPayload,
+                    "boundary-cells section declares more cells than it can hold");
+    }
+    out.cells.reserve(count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        BoundaryCellRecord cell;
+        cell.index = reader.u32();
+        cell.gate = reader.text();
+        cell.pin = reader.text();
+        cell.port = reader.text();
+        cell.direction = reader.text();
+        cell.cell_type = reader.text();
+        cell.control_port = reader.text();
+        cell.control_index = static_cast<std::int32_t>(reader.u32());
+        const std::uint8_t flag = reader.u8();
+        if (!reader.ok()) {
+            return fail(Error::TruncatedFile, "boundary-cells section ends inside a cell record");
+        }
+        if (flag > 1) {
+            return fail(Error::BadPayload, "boundary-cells section holds an invalid flag");
+        }
+        cell.is_control = flag != 0;
+        if (out.package.empty() || cell.gate.empty() || cell.pin.empty() || cell.port.empty()) {
+            return fail(Error::BadPayload, "boundary-cells section holds an empty field");
+        }
+        if (cell.direction != "input" && cell.direction != "output" && cell.direction != "bidir") {
+            return fail(Error::BadPayload, "boundary-cells section holds an unknown direction");
+        }
+        if (cell.cell_type != "BC_1" && cell.cell_type != "BC_2" && cell.cell_type != "BC_3" &&
+            cell.cell_type != "BC_4" && cell.cell_type != "BC_5" && cell.cell_type != "BC_6" &&
+            cell.cell_type != "BC_7") {
+            return fail(Error::BadPayload, "boundary-cells section holds an unknown cell type");
+        }
+        if (cell.index != i) {
+            return fail(Error::BadPayload,
+                        "boundary-cells section holds non-contiguous cell indices");
+        }
+        if (cell.control_index < -1 || cell.control_index >= static_cast<std::int32_t>(count)) {
+            return fail(Error::BadPayload,
+                        "boundary-cells section holds an out-of-range control index");
+        }
+        bool gate_found = false;
+        for (const Module& module : design.modules) {
+            for (const Gate& gate : module.gates) {
+                if (gate.name == cell.gate && gate.type == GateType::BoundaryCell) {
+                    gate_found = true;
+                    break;
+                }
+            }
+            if (gate_found) {
+                break;
+            }
+        }
+        if (!gate_found) {
+            return fail(Error::BadPayload,
+                        "boundary-cells section names a gate that is not a boundary cell");
+        }
+        out.cells.push_back(std::move(cell));
+    }
+    if (!reader.at_end()) {
+        return fail(Error::BadPayload, "boundary-cells section has trailing bytes");
+    }
+    return Status{};
+}
+
+Status parse_port_widths(Reader& reader, const StringTable& strings, Design& design) {
+    const std::uint32_t count = reader.u32();
+    if (!reader.ok()) {
+        return fail(Error::TruncatedFile, "port-widths section ends inside its count");
+    }
+    if (count > reader.remaining() / 12) {
+        return fail(Error::BadPayload,
+                    "port-widths section declares more entries than it can hold");
+    }
+    std::vector<std::pair<std::string, std::string>> seen;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const std::uint32_t module_id = reader.u32();
+        const std::uint32_t port_id = reader.u32();
+        const std::uint32_t width = reader.u32();
+        if (!reader.ok()) {
+            return fail(Error::TruncatedFile, "port-widths section ends inside an entry");
+        }
+        if (!strings.contains(module_id) || !strings.contains(port_id)) {
+            return fail(Error::BadPayload,
+                        "port-widths section names a string id the table does not have");
+        }
+        if (width < 2 || width > (1u << 20)) {
+            return fail(Error::BadPayload, "port-widths section holds an invalid width");
+        }
+        const std::string module_name(strings.at(module_id));
+        const std::string port_name(strings.at(port_id));
+        Module* found = nullptr;
+        for (Module& module : design.modules) {
+            if (module.name == module_name) {
+                found = &module;
+                break;
+            }
+        }
+        if (found == nullptr) {
+            return fail(Error::BadPayload,
+                        "port-widths section names a module that does not exist");
+        }
+        const bool is_port = std::find(found->inputs.begin(), found->inputs.end(), port_name) !=
+                                 found->inputs.end() ||
+                             std::find(found->outputs.begin(), found->outputs.end(), port_name) !=
+                                 found->outputs.end();
+        if (!is_port) {
+            return fail(Error::BadPayload, "port-widths section names a port that does not exist");
+        }
+        const auto key = std::make_pair(module_name, port_name);
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) {
+            return fail(Error::BadPayload, "port-widths section repeats a module port");
+        }
+        seen.push_back(key);
+        found->port_widths[port_name] = width;
+    }
+    if (!reader.at_end()) {
+        return fail(Error::BadPayload, "port-widths section has trailing bytes");
+    }
+    return Status{};
+}
+
 const char* section_name(const Section section) {
     switch (section) {
     case Section::Strings:
@@ -1108,6 +1435,12 @@ const char* section_name(const Section section) {
         return "clock-edge";
     case Section::Constraints:
         return "constraints";
+    case Section::Memories:
+        return "memories";
+    case Section::BoundaryCells:
+        return "boundary-cells";
+    case Section::PortWidths:
+        return "port-widths";
     }
     return "unknown";
 }
@@ -1161,16 +1494,19 @@ Status validate_flat(const FlatNetlist& flat, const StringTable& strings) {
         }
     }
     for (std::size_t gate = 0; gate < gate_count; ++gate) {
-        if (flat.clock_edge[gate] == ClockEdge::Falling && flat.type[gate] != GateType::Dff) {
-            return fail(Error::BadPayload, "a gate that is not a DFF has a falling clock edge");
+        if (flat.clock_edge[gate] == ClockEdge::Falling && flat.type[gate] != GateType::Dff &&
+            flat.type[gate] != GateType::ScanCell) {
+            return fail(Error::BadPayload,
+                        "a gate that is not a DFF or SCAN_CELL has a falling clock edge");
         }
         const auto enable = flat.enable[gate];
         if (enable != kInvalidId) {
             if (enable >= net_count) {
                 return fail(Error::BadPayload, "an enable names a net that does not exist");
             }
-            if (flat.type[gate] != GateType::Dff) {
-                return fail(Error::BadPayload, "a gate that is not a DFF carries an enable");
+            if (flat.type[gate] != GateType::Dff && flat.type[gate] != GateType::ScanCell) {
+                return fail(Error::BadPayload,
+                            "a gate that is not a DFF or SCAN_CELL carries an enable");
             }
             const auto enable_begin = flat.fanins.begin() + flat.fanin_begin[gate];
             const auto enable_end = flat.fanins.begin() + flat.fanin_begin[gate + 1];
@@ -1186,9 +1522,11 @@ Status validate_flat(const FlatNetlist& flat, const StringTable& strings) {
                 return fail(Error::BadPayload,
                             "an asynchronous control names a net that does not exist");
             }
-            if (flat.type[gate] != GateType::Dff && flat.type[gate] != GateType::Dlat) {
+            if (flat.type[gate] != GateType::Dff && flat.type[gate] != GateType::Dlat &&
+                flat.type[gate] != GateType::ScanCell) {
                 return fail(Error::BadPayload,
-                            "a gate that is not a DFF or DLAT carries an asynchronous control");
+                            "a gate that is not a DFF, DLAT or SCAN_CELL carries an asynchronous "
+                            "control");
             }
             const auto begin = flat.fanins.begin() + flat.fanin_begin[gate];
             const auto end = flat.fanins.begin() + flat.fanin_begin[gate + 1];
@@ -1225,7 +1563,8 @@ Status validate_flat(const FlatNetlist& flat, const StringTable& strings) {
 }  // namespace
 
 Status parse(std::span<const std::uint8_t> bytes, Design& design, FlatNetlist& flat,
-             StringTable& strings, Constraints* constraints) {
+             StringTable& strings, Constraints* constraints, std::vector<MemoryMacro>* memories,
+             BoundaryNetlist* boundary) {
     if (bytes.size() < kHeaderBytes) {
         return fail(Error::TruncatedFile, "file is shorter than a .dfdb header");
     }
@@ -1251,11 +1590,12 @@ Status parse(std::span<const std::uint8_t> bytes, Design& design, FlatNetlist& f
                     "file is .dfdb " + std::to_string(major) + ".x; this build reads " +
                         std::to_string(kSchemaMajor) + ".x and needs a converter");
     }
-    if (minor > kSchemaMinor) {
-        return fail(Error::NewerSchema,
-                    "file is .dfdb " + std::to_string(major) + "." + std::to_string(minor) +
-                        "; this build writes " + std::to_string(kSchemaMajor) + "." +
-                        std::to_string(kSchemaMinor) + " and will not read a newer minor");
+    if (minor > kSchemaMinorWithPortWidths) {
+        return fail(Error::NewerSchema, "file is .dfdb " + std::to_string(major) + "." +
+                                            std::to_string(minor) + "; this build writes " +
+                                            std::to_string(kSchemaMajor) + "." +
+                                            std::to_string(kSchemaMinorWithPortWidths) +
+                                            " and will not read a newer minor");
     }
     if (section_count == 0 || section_count > kMaxSections) {
         return fail(Error::SectionTable,
@@ -1326,6 +1666,11 @@ Status parse(std::span<const std::uint8_t> bytes, Design& design, FlatNetlist& f
     if (minor >= 3) {
         required.push_back(Section::ClockEdge);
     }
+    // A 1.7 file always carries the memories section; a 1.8 file carries it
+    // only when memories are attached, so it is optional there.
+    if (minor == kSchemaMinorWithMemories) {
+        required.push_back(Section::Memories);
+    }
     for (const Section section : required) {
         if (find(section) == nullptr) {
             return fail(Error::MissingSection,
@@ -1344,6 +1689,9 @@ Status parse(std::span<const std::uint8_t> bytes, Design& design, FlatNetlist& f
         case Section::Enable:
         case Section::ClockEdge:
         case Section::Constraints:
+        case Section::Memories:
+        case Section::BoundaryCells:
+        case Section::PortWidths:
             break;
         default:
             return fail(Error::UnknownSection,
@@ -1367,6 +1715,13 @@ Status parse(std::span<const std::uint8_t> bytes, Design& design, FlatNetlist& f
     {
         Reader section = open(*find(Section::Hierarchy));
         const Status status = parse_hierarchy(section, strings, design);
+        if (!status) {
+            return status;
+        }
+    }
+    if (const Entry* entry = find(Section::PortWidths); entry != nullptr) {
+        Reader section = open(*entry);
+        const Status status = parse_port_widths(section, strings, design);
         if (!status) {
             return status;
         }
@@ -1431,6 +1786,29 @@ Status parse(std::span<const std::uint8_t> bytes, Design& design, FlatNetlist& f
                 return status;
             }
         }
+    }
+    std::vector<MemoryMacro> parsed_memories;
+    if (const Entry* entry = find(Section::Memories); entry != nullptr) {
+        Reader section = open(*entry);
+        const Status status = parse_memories(section, design, parsed_memories);
+        if (!status) {
+            return status;
+        }
+    }
+    if (memories != nullptr) {
+        *memories = std::move(parsed_memories);
+    }
+    BoundaryNetlist parsed_boundary;
+    if (const Entry* entry = find(Section::BoundaryCells); entry != nullptr) {
+        Reader section = open(*entry);
+        const Status status = parse_boundary_cells(section, design, parsed_boundary);
+        if (!status) {
+            return status;
+        }
+    }
+    flat.boundary_cells = parsed_boundary.cells;
+    if (boundary != nullptr) {
+        *boundary = std::move(parsed_boundary);
     }
     {
         Reader section = open(*find(Section::Meta));

@@ -41,19 +41,28 @@ struct LogicWord {
 
 // Evaluates one primitive from its fanins in FlatNetlist order. MUX2 uses
 // {then, else, select}; an unknown select yields X even when both data inputs
-// agree. A malformed fanin count returns X. DFF, DLAT, SCAN_CELL, PI and
-// BLACKBOX are not combinational, so they also return X here.
+// agree. A malformed fanin count returns X. DFF, DLAT, SCAN_CELL, PI, BLACKBOX
+// and MEMORY are not combinational, so they also return X here.
 Logic4 eval_gate(db::GateType type, std::span<const Logic4> fanins);
 LogicWord eval_gate(db::GateType type, std::span<const LogicWord> fanins);
 
 // Evaluates every combinational gate in level order. `values` is indexed by
 // NetId and must have net_count() entries. The caller seeds primary inputs and
 // the outputs of state-holding gates; evaluate() leaves those nets untouched,
-// forces BLACKBOX outputs to X, and writes every other gate output.
+// forces BLACKBOX and MEMORY outputs to X, and writes every other gate output.
+// For attached SRAM models use MemorySimulator (core/sim/memory.h), which
+// evaluates MEMORY gates with bit 0 of each scalar port. Its evaluate() is
+// combinational; evaluate_clocked() samples the clock net on rising edges.
 //
 // BadPayload reports an inconsistent netlist or value array. CycleDetected
 // reports a combinational fanin whose level is not before its consumer.
 db::Status evaluate(const db::FlatNetlist& netlist, std::span<Logic4> values);
 db::Status evaluate(const db::FlatNetlist& netlist, std::span<LogicWord> values);
+
+// Fault-simulation and memory-cut replay helper: evaluates combinational gates
+// in level order and leaves seeded MEMORY outputs untouched instead of forcing
+// them to X, so ATPG cut-point pseudo-inputs reach downstream logic. Public
+// evaluate() keeps the opaque-boundary behavior.
+db::Status evaluate_preserving_memory(const db::FlatNetlist& netlist, std::span<Logic4> values);
 
 }  // namespace gmax::sim

@@ -4,7 +4,7 @@
 
 The implementation is **one C++20 command-line tool**, not a collection of unrelated executables. The separate tools in this repository are command surfaces and owned components that share one versioned design database, the same IDs, names, constraints and provenance. That is deliberate: the netlist that is checked must be the netlist that is tested.
 
-> **Status:** foundation work is in place and the current command surface runs a gate-level netlist through fault-list generation and stuck-at ATPG. This is not yet a production ATPG release: scan insertion/stitching, the DRC engine and pattern export are still planned. See the [architecture](dft-atpg-platform-architecture-grx930-g100.md) and [implementation plan](dft-atpg-implementation-plan.md) for the full roadmap.
+> **Status:** foundation work is in place and the command surface covers netlist intake, scan insertion and stitching, scan DRC, fault-list generation, stuck-at ATPG, STIL pattern export/import and SRAM BIST. This is not yet a production ATPG release: the frozen grx930 inputs (TBD-01/TBD-03) and formal equivalence evidence are still open. See the [architecture](dft-atpg-platform-architecture-grx930-g100.md) and [implementation plan](dft-atpg-implementation-plan.md) for the full roadmap.
 
 ## Tools at a glance
 
@@ -16,20 +16,24 @@ The implementation is **one C++20 command-line tool**, not a collection of unrel
 | Liberty reader | C++ library (`src/core/frontend/liberty`) | Parses the cell, pin, function, scan and timing subset needed by the platform. No standalone CLI command yet. |
 | SDC reader | `gmax read_sdc` | Parses the restricted SDC subset: clocks, generated clocks, clock groups, false paths, case analysis, input/output delays, driving cells and loads. Unsupported commands warn with command and line. `--design`/`--output` attaches the set to a `.dfdb`. |
 | Fault list | `gmax write_faults` | Builds the collapsed single-stuck-at fault list from a flattened `.dfdb`. |
-| ATPG engine | `gmax run_atpg` | Runs PODEM with a SAT closer over the collapsed fault list, with deterministic thread merging and coverage/manifest reports. |
-| Fault simulation | C++ library (`src/core/sim`) | 64-lane bit-parallel fault simulation with a scalar-reference differential test. No standalone CLI command yet. |
+| ATPG engine | `gmax run_atpg`, `gmax run_transition_atpg` | `run_atpg` runs PODEM with a SAT closer over the collapsed stuck-at fault list, with deterministic thread merging. Attached SRAM macros use the memory cut boundary: read data is a controllable pseudo-input, non-clock macro inputs are observables, and the array is reported as `MEMORY_ARRAY`. `run_transition_atpg` builds every slow-to-rise and slow-to-fall fault per logic site from the netlist, then runs two-frame transition-delay ATPG with launch-off-capture or launch-off-shift clocking. |
+| Fault simulation | C++ library (`src/core/sim`), `run_atpg`/`run_transition_atpg` reports | 64-lane bit-parallel fault simulation with a scalar-reference differential test. Runs write `faultsim.json` and `uncovered.txt` from independent pattern simulation. `sim::MemorySimulator` evaluates scalar gate-level simulation with the attached WP-511 `SramMemory` models; plain `sim::evaluate()` still returns X for `MEMORY`. |
 | SAT smoke check | `gmax sat_smoke` | Runs one SAT and one UNSAT fault through the SAT boundary and writes a diagnostic report. |
+| SRAM macro intake | `gmax read_macro` | Reads WP-511 macro metadata. `--design`/`--output` attaches it to a `.dfdb`, replacing the macro module's `BLACKBOX` gates with `MEMORY` gates and storing the metadata. |
+| Scan insertion and stitching | `gmax insert_scan` | Replaces `Dff` gates with `ScanCell` gates (mux-D or dedicated scan-flop path from the mapping table), partitions chains by clock, writes the scan map, scan report, scan-inserted netlist and DEF, and accepts a `.dfdb` or gate-level Verilog input with the Liberty set. |
+| Scan DRC | `gmax run_drc` | Runs the DFT001–DFT020 rule set over a design and optional scan map and writes a JSON report, with waivers checked at load. |
+| Pattern IR and export | `gmax read_stil`, `run_atpg`, `run_transition_atpg` | Runs write STIL 1.1, WGL and tester cycle/timing files from one canonical pattern IR; `read_stil` reads STIL 1.1 or SPF back into the IR. `run_atpg --compression illinois|xor` also writes a compression report. |
+| SRAM BIST | `gmax run_bist`, `gmax write_collar`, `insert_bist`, `analyze_repair`, `verify_bist` | Runs March sequences over built-in or attached SRAM models with synchronous read controllers and 1..24 address bits by 1..256 data bits. `insert_bist` integrates one muxed controller and collars over every attached SRAM instance with per-instance retained fail and signature, runs mode DRC, and inserts the collar muxes, shared controller instance and retained result registers into the design database (in place, or to `--output-design`). The inserted controller module is a primitive-gate netlist, and bus port widths are stored in the design database as port-width metadata (`.dfdb` minor 1.9). `analyze_repair` runs BIRA over injected defects and emits a generic fuse map and signature. `verify_bist` runs defect-injected fault-class checks, reports memory coverage in its own pool and writes BIST-mode STIL/WGL/tester vectors. |
+| Boundary scan | `gmax insert_bsr`, `insert_bscan_netlist`, `write_bsdl`, `write_bscan_vectors`, `run_bscan_drc`, `verify_bscan` | Partial implementation on fixtures: builds the IEEE 1149.1 BSR map from a package map, inserts WP-501 boundary cells and the WP-502 TAP controller and instruction register into a design database (BoundaryCell gates, TAP/IR gate netlist, additive `.dfdb` minor 1.8 boundary section), writes and validates BSDL, generates EXTEST/SAMPLE/PRELOAD STIL and WGL vectors against a board model, runs boundary-scan DRC with waivers and verifies the TAP, BSDL, vectors and injected board faults. The G5.1 bypass equivalence proof is not done. The unit test checks only the zero-test-mode path; it does not prove that `bscan_shift`, control cells or the TAP preserve functional behavior. The unit test also clock-simulates the inserted TAP netlist against `TapModel` for reset, state transitions, IR capture/shift/update and `tdo` selection. `verify_bscan` includes `bscan-insertion`, which runs the insertion pass and replays the generated EXTEST and SAMPLE/PRELOAD vectors on the inserted netlist; that check does not claim the bypass proof. |
 
 ### Planned next
 
 | Tool | Planned location | Scope |
 |---|---|---|
-| Scan replacement and stitching | `src/core/dft` | Mux-D replacement from `test_cell`, dedicated scan-flop path, chain assignment, lockup insertion and scan map output. |
+| Physical-aware stitching | `src/core/dft` | DEF/LEF ingest and wirelength-aware chain ordering (WP-311). |
 | DRC engine | `src/core/dft` | DFT001–DFT020 rule checks, union-find clock domains, SCC and X-reachability checks, waivers and auto-fix. |
-| Pattern IR and writers | `src/core/pattern` | Canonical pattern IR, STIL 1.1 output, WGL and tester cycle/timing files. |
-| Test compression | `src/core/compress` | XOR/Illinois/EDT-style network and compression-aware ATPG constraints. |
 | Tcl and Python shells | `src/shell/tcl`, `src/shell/python` | Thin front ends over the same command surface; Tcl first, Python API second. |
-| Transition, diagnosis and scale work | `src/core/atpg`, `DIAG` | Transition-delay ATPG, chain diagnosis, full-chip partitioning and later AI-assisted heuristics. |
+| Diagnosis and scale work | `src/core/atpg`, `DIAG` | Chain diagnosis, full-chip partitioning and later AI-assisted heuristics. |
 
 The component codes used by the architecture (`FE`, `DB`, `DFT`, `ATPG`, `FSIM`, `CMP`, `PAT`, `DIAG`, `AI`, `VER`) are ownership boundaries, not separate products or CLI names.
 
@@ -55,7 +59,9 @@ gmax read_verilog ───► design.dfdb
 
 The constraint set is a side input, not another netlist: attaching it changes no flattening, so the netlist hash and an existing fault list stay valid.
 
-The current ATPG path starts from an already-flattened gate-level database. Scan insertion, stitching, DRC, pattern generation and STIL/WGL export are the next stages, not part of the current `run_atpg` command.
+The current ATPG path starts from an already-flattened gate-level database. Scan insertion and stitching are separate commands; `run_atpg` and `run_transition_atpg` export pattern STIL, WGL and tester cycle/timing files and write fault-simulation and uncovered-fault reports.
+
+`gmax read_macro` attaches WP-511 macro metadata to a design database and replaces the macro module's `BLACKBOX` gates with `MEMORY` gates. `sim::MemorySimulator` (`src/core/sim/memory.h/.cpp`) binds the attached `SramMemory` model to each `MEMORY` gate for scalar gate-level evaluation: enable low does not write and still reads; enable and write-enable high write then read back; an unknown control, address or write data returns X without writing. Each port is one scalar net, so bit 0 carries the address, write data and read data. The clock net is not sampled because scalar evaluation has no edge semantics. Writes and injected faults persist across calls. A `MEMORY` gate without a bound model and every `BLACKBOX` gate still return X. Plain `sim::evaluate()` and ATPG keep treating `MEMORY` as an opaque boundary whose output is X.
 
 ## Build and test
 

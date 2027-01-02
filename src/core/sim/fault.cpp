@@ -12,7 +12,7 @@ namespace {
 
 bool is_state_or_source(const db::GateType type) {
     return type == db::GateType::Pi || type == db::GateType::Dff || type == db::GateType::Dlat ||
-           type == db::GateType::ScanCell;
+           type == db::GateType::ScanCell || type == db::GateType::Memory;
 }
 
 Logic4 stuck_logic(const StuckValue value) {
@@ -55,7 +55,7 @@ db::Status simulate_scalar(const db::FlatNetlist& netlist, const std::span<Logic
         }
     }
 
-    const db::Status evaluated = evaluate(netlist, values);
+    const db::Status evaluated = evaluate_preserving_memory(netlist, values);
     if (!evaluated) {
         return evaluated;
     }
@@ -148,7 +148,7 @@ db::Status FaultSimulator::simulate(const std::span<Logic4> values) {
         }
     }
 
-    const db::Status evaluated = evaluate(netlist_, values);
+    const db::Status evaluated = evaluate_preserving_memory(netlist_, values);
     if (!evaluated) {
         return evaluated;
     }

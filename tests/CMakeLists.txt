@@ -1,5 +1,6 @@
 add_subdirectory(unit)
 add_subdirectory(differential)
+add_subdirectory(fuzz)
 
 find_program(GMAX_PYTHON_EXECUTABLE NAMES python3 python)
 
@@ -51,6 +52,15 @@ add_test(NAME cli.run-atpg
     -DFIXTURE_BINARY=$<TARGET_FILE:atpg_cli_fixture>
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-run-atpg
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/run_atpg.cmake)
+
+# WP-2xx full-design ATPG over an attached SRAM, compression, transition-delay
+# launch/capture clocking, WGL/tester export, fault simulation and uncovered list.
+add_test(NAME cli.atpg-extensions
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:full_design_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-atpg-extensions
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/atpg_extensions.cmake)
 
 # ADR-013 section 4: a procedure the run cannot apply refuses the run with exit 2,
 # no fault count, no report and an untouched database. Condition 5 is the clock-level
@@ -199,6 +209,43 @@ add_test(NAME cli.pattern-replay
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-pattern-replay
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/pattern_replay.cmake)
 
+# WP-106: a masked run exports patterns.stil through the canonical IR, the
+# manifest records the STIL artifact, read_stil parses it back, SPF parses as a
+# pattern-less procedure file, and a malformed document exits 2 with no report.
+add_test(NAME cli.pattern-stil
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:capture_refusal_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-pattern-stil
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/pattern_stil.cmake)
+
+# WP-105 slice 1: a plain unmasked run records a pattern for every detected
+# fault, writes patterns.json, and records the frame count in the manifest.
+add_test(NAME cli.pattern-unmasked
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:capture_refusal_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-pattern-unmasked
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/pattern_unmasked.cmake)
+
+# WP-105 slice 2: the greedy merge pass re-grades each merge and packs two pairs
+# of compatible patterns into two, leaving coverage untouched.
+add_test(NAME cli.compact-static
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:compact_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-compact-static
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/compact_static.cmake)
+
+# WP-105 slice 3: the absorb pass re-searches under a pattern's fixed values and
+# packs a pair of patterns the merge pass left apart because they conflict.
+add_test(NAME cli.compact-dynamic
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:compact_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-compact-dynamic
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/compact_dynamic.cmake)
+
 # ADR-013 s4: an incomplete-constraints run refuses before grading and leaves
 # no report directory behind, because creation is deferred to write time.
 add_test(NAME cli.report-dir-incomplete
@@ -330,3 +377,87 @@ add_test(NAME cli.sat-smoke
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-sat-smoke
     -DGMAX_REPORTS_DIR=${GMAX_REPORTS_DIR}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/process/sat_smoke.cmake)
+
+# WP-101/WP-102: insert_scan replaces flip-flops with scan cells, stitches eight
+# chains over the 64-flop fixture, writes the map/report/netlist/DEF and a clean
+# post-insertion DRC result.
+add_test(NAME scan.cli
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:scan_fixture>
+    -DGMAX_SOURCE_DIR=${CMAKE_SOURCE_DIR}
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/scan-cli
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/scan_cli.cmake)
+
+# WP-101/WP-102: library-independent SE=0 equivalence proof over the 64-flop
+# fixture for mux-D, hybrid, dedicated and hybrid-fallback insertion with the
+# pinned Yosys, each with a corrupted-netlist control.
+add_test(NAME scan.equiv
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:scan_fixture>
+    -DGMAX_SOURCE_DIR=${CMAKE_SOURCE_DIR}
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/scan-equiv
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/scan_equiv.cmake)
+
+# WP-513: run_bist runs a built-in or programmable March sequence over the
+# built-in small memory model and writes the controller RTL. The process test
+# pins the summary, RTL contents, defaults, usage errors and design errors.
+add_test(NAME bist.cli
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/bist-cli
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/bist_cli.cmake)
+
+# WP-512: write_collar writes the collar wrapper RTL for one SRAM macro and its
+# per-macro gate-count report. The process test pins defaults, custom shape,
+# pipeline stages, module names, gate-count lines and error paths.
+add_test(NAME collar.cli
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/collar-cli
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/collar_cli.cmake)
+
+# WP-511: read_macro reports one macro metadata document and attaches it to a
+# design database, replacing the macro module's BLACKBOX gates with MEMORY.
+add_test(NAME macro.cli
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:macro_cli_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/macro-cli
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/read_macro.cmake)
+
+# WP-513: the generated MATS+ and March C- BIST controllers are compiled with
+# Icarus Verilog and simulated over a small memory. The clean run must match
+# the March engine's CRC-32 signature and a stuck-at cell must raise fail. The
+# test registers only when both iverilog and vvp are on PATH.
+find_program(GMAX_IVERILOG NAMES iverilog)
+find_program(GMAX_VVP NAMES vvp)
+# WP-514..WP-516: repair analysis, full-design BIST integration and mode DRC,
+# defect-injected verification, memory coverage and ATE vector export.
+add_test(NAME bist.extensions
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:bist_design_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/bist-extensions
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/bist_extensions.cmake)
+
+if(GMAX_IVERILOG AND GMAX_VVP)
+    add_test(NAME bist.rtl
+    COMMAND ${CMAKE_COMMAND}
+      -DGMAX_IVERILOG=${GMAX_IVERILOG}
+      -DGMAX_VVP=${GMAX_VVP}
+      -DFIXTURE_BINARY=$<TARGET_FILE:bist_rtl_fixture>
+      -DTESTBENCH=${CMAKE_CURRENT_SOURCE_DIR}/process/bist_controller_tb.v
+      -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/bist-rtl
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/process/bist_rtl.cmake)
+endif()
+
+# WP-501..WP-506: boundary-scan CLI process test: BSR map, BSDL, EXTEST and
+# SAMPLE/PRELOAD vectors, boundary-scan DRC with waivers and verification.
+add_test(NAME bscan.cli
+  COMMAND ${CMAKE_COMMAND}
+    -DGMAX_BINARY=$<TARGET_FILE:gmax>
+    -DFIXTURE_BINARY=$<TARGET_FILE:bscan_fixture>
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/bscan-cli
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/process/bscan_cli.cmake)

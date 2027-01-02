@@ -101,7 +101,7 @@ check_text("${coverage}" "\"testable\":{\"detected\":479,\"denominator\":479,\"p
 check_text("${coverage}" "\"atpg\":{\"detected\":479,\"denominator\":484,\"percent\":98.966942}" "c432 ATPG coverage")
 check_text("${coverage}" "\"net\":51,\"name\":" "c432 SAT-proven fault record")
 check_text("${coverage}" "\"stuck\":0,\"status\":\"untestable\",\"method\":\"sat\"" "c432 SAT proof method")
-check_text("${manifest}" "gmax-run-manifest-4" "c432 manifest schema")
+check_text("${manifest}" "gmax-run-manifest-5" "c432 manifest schema")
 check_text("${manifest}" "\"netlist\":{\"path\":\"${c432_dfdb}\",\"hash\":\"413dd789\",\"algorithm\":\"crc32\"}" "c432 manifest netlist")
 check_text("${manifest}" "\"fault_list\":{\"path\":\"${c432_faults}\",\"hash\":\"424032e8\",\"algorithm\":\"crc32\",\"raw_count\":700,\"collapsed_count\":484}" "c432 manifest faults")
 check_text("${manifest}" "\"max_backtracks\":100000" "c432 manifest options")
@@ -190,7 +190,9 @@ endif()
 # the input paths, so these hashes identify this run's artifacts; the gate pack
 # records them alongside the run identity.
 file(MAKE_DIRECTORY "${GMAX_REPORTS_DIR}/iscas85/c432" "${GMAX_REPORTS_DIR}/iscas85/c499")
-file(COPY "${c432_coverage}" "${c432_manifest}" DESTINATION "${GMAX_REPORTS_DIR}/iscas85/c432")
-file(COPY "${c499_coverage}" "${c499_manifest}" DESTINATION "${GMAX_REPORTS_DIR}/iscas85/c499")
+file(COPY "${c432_coverage}" "${c432_manifest}" "${c432_report}/patterns.json"
+    DESTINATION "${GMAX_REPORTS_DIR}/iscas85/c432")
+file(COPY "${c499_coverage}" "${c499_manifest}" "${c499_report}/patterns.json"
+    DESTINATION "${GMAX_REPORTS_DIR}/iscas85/c499")
 
 file(REMOVE_RECURSE "${WORK_DIR}")

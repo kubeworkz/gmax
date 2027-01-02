@@ -92,6 +92,14 @@ gmax_set_sanitizers(fault_cli_test)
 
 add_test(NAME fault_cli COMMAND fault_cli_test)
 
+add_executable(macro_cli_fixture
+  macro_cli_fixture.cpp)
+
+target_link_libraries(macro_cli_fixture PRIVATE gmax_core)
+
+gmax_set_warnings(macro_cli_fixture)
+gmax_set_sanitizers(macro_cli_fixture)
+
 add_executable(fault_cli_fixture
   fault_cli_fixture.cpp)
 
@@ -268,6 +276,13 @@ target_link_libraries(scan_map_test PRIVATE gmax_core)
 gmax_set_warnings(scan_map_test)
 gmax_set_sanitizers(scan_map_test)
 
+add_executable(scan_insert_test
+  scan_insert_test.cpp)
+target_link_libraries(scan_insert_test PRIVATE gmax_core)
+gmax_set_warnings(scan_insert_test)
+gmax_set_sanitizers(scan_insert_test)
+add_test(NAME scan_insert COMMAND scan_insert_test)
+
 add_test(NAME scan_map COMMAND scan_map_test)
 
 add_executable(scan_frame_test
@@ -280,12 +295,136 @@ gmax_set_sanitizers(scan_frame_test)
 
 add_test(NAME scan_frame COMMAND scan_frame_test)
 
+add_executable(stil_test
+  stil_test.cpp)
+
+target_link_libraries(stil_test PRIVATE gmax_core)
+
+gmax_set_warnings(stil_test)
+gmax_set_sanitizers(stil_test)
+
+add_test(NAME stil COMMAND stil_test)
+
 add_executable(drc_test
   drc_test.cpp)
-
 target_link_libraries(drc_test PRIVATE gmax_core)
-
 gmax_set_warnings(drc_test)
 gmax_set_sanitizers(drc_test)
 
 add_test(NAME drc COMMAND drc_test)
+
+add_executable(bist_test
+  bist_test.cpp)
+target_link_libraries(bist_test PRIVATE gmax_core)
+gmax_set_warnings(bist_test)
+gmax_set_sanitizers(bist_test)
+
+add_test(NAME bist COMMAND bist_test)
+
+add_executable(collar_test
+  collar_test.cpp)
+target_link_libraries(collar_test PRIVATE gmax_core)
+gmax_set_warnings(collar_test)
+gmax_set_sanitizers(collar_test)
+
+add_test(NAME collar COMMAND collar_test)
+
+add_executable(sram_test
+  sram_test.cpp)
+target_link_libraries(sram_test PRIVATE gmax_core)
+gmax_set_warnings(sram_test)
+gmax_set_sanitizers(sram_test)
+
+add_test(NAME sram COMMAND sram_test)
+
+add_executable(scan_fixture
+  scan_fixture.cpp)
+target_link_libraries(scan_fixture PRIVATE gmax_core)
+gmax_set_warnings(scan_fixture)
+gmax_set_sanitizers(scan_fixture)
+
+add_executable(compact_test
+  compact_test.cpp)
+target_link_libraries(compact_test PRIVATE gmax_core)
+gmax_set_warnings(compact_test)
+gmax_set_sanitizers(compact_test)
+add_test(NAME compact COMMAND compact_test)
+
+add_executable(compact_fixture
+  compact_fixture.cpp)
+target_link_libraries(compact_fixture PRIVATE gmax_core)
+gmax_set_warnings(compact_fixture)
+gmax_set_sanitizers(compact_fixture)
+
+add_executable(bist_rtl_fixture
+  bist_rtl_fixture.cpp)
+target_link_libraries(bist_rtl_fixture PRIVATE gmax_core)
+gmax_set_warnings(bist_rtl_fixture)
+gmax_set_sanitizers(bist_rtl_fixture)
+
+add_executable(bscan_test
+  bscan_test.cpp)
+target_link_libraries(bscan_test PRIVATE gmax_core)
+gmax_set_warnings(bscan_test)
+gmax_set_sanitizers(bscan_test)
+add_test(NAME bscan COMMAND bscan_test)
+
+add_executable(bscan_fixture
+  bscan_fixture.cpp)
+target_link_libraries(bscan_fixture PRIVATE gmax_core)
+gmax_set_warnings(bscan_fixture)
+gmax_set_sanitizers(bscan_fixture)
+
+add_executable(bscan_insert_test
+  bscan_insert_test.cpp)
+target_link_libraries(bscan_insert_test PRIVATE gmax_core)
+gmax_set_warnings(bscan_insert_test)
+gmax_set_sanitizers(bscan_insert_test)
+add_test(NAME bscan_insert COMMAND bscan_insert_test)
+
+add_executable(transition_test
+  transition_test.cpp)
+target_link_libraries(transition_test PRIVATE gmax_core)
+gmax_set_warnings(transition_test)
+gmax_set_sanitizers(transition_test)
+add_test(NAME transition COMMAND transition_test)
+
+add_executable(compress_test
+  compress_test.cpp)
+target_link_libraries(compress_test PRIVATE gmax_core)
+gmax_set_warnings(compress_test)
+gmax_set_sanitizers(compress_test)
+add_test(NAME compress COMMAND compress_test)
+
+add_executable(pattern_writer_test
+  pattern_writer_test.cpp)
+target_link_libraries(pattern_writer_test PRIVATE gmax_core)
+gmax_set_warnings(pattern_writer_test)
+gmax_set_sanitizers(pattern_writer_test)
+add_test(NAME pattern_writer COMMAND pattern_writer_test)
+
+add_executable(fault_report_test
+  fault_report_test.cpp)
+target_link_libraries(fault_report_test PRIVATE gmax_core)
+gmax_set_warnings(fault_report_test)
+gmax_set_sanitizers(fault_report_test)
+add_test(NAME fault_report COMMAND fault_report_test)
+
+add_executable(full_design_fixture
+  full_design_fixture.cpp)
+target_link_libraries(full_design_fixture PRIVATE gmax_core)
+gmax_set_warnings(full_design_fixture)
+gmax_set_sanitizers(full_design_fixture)
+
+add_executable(bist_extensions_test
+  bist_extensions_test.cpp)
+target_link_libraries(bist_extensions_test PRIVATE gmax_core)
+gmax_set_warnings(bist_extensions_test)
+gmax_set_sanitizers(bist_extensions_test)
+add_test(NAME bist_extensions COMMAND bist_extensions_test)
+
+add_executable(bist_design_fixture
+  bist_design_fixture.cpp)
+target_link_libraries(bist_design_fixture PRIVATE gmax_core)
+gmax_set_warnings(bist_design_fixture)
+gmax_set_sanitizers(bist_design_fixture)

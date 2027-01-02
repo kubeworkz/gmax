@@ -11,13 +11,14 @@ namespace gmax::pattern {
 
 // ADR-010's pattern IR, smallest slice: one combinational compare frame per
 // detected fault. A pattern carries the cycle and group it compares in, the
-// input drive, its observation points with expected values, and the capture mask
-// ADR-013 section 2 records on the cycle and observation it applies to.
+// input drive, the PPI values the search seeded, its observation points with
+// expected values, and the capture mask ADR-013 section 2 records on the cycle
+// and observation it applies to.
 //
 // The slice deliberately omits what no engine can fill yet: scan frames (chain,
-// bit order, load/unload), timing sets (the procedure's hash covers them), and
-// state seeding. A pattern is therefore a claim about the frame the run graded,
-// not yet a vector a state-seeded replay can reproduce; scan frames close that.
+// bit order, load/unload) and timing sets (the procedure's hash covers them).
+// The PPI values are what the load frame shifts in, so a state-seeded replay can
+// seed the same state the graded run assumed.
 
 // A drive entry: a top-level input by logical name and its value. X is a
 // don't-care, never a substituted 0 or 1 (architecture 12.4).
@@ -26,6 +27,16 @@ struct PatternDrive {
     sim::Logic4 value = sim::Logic4::X;
 
     friend bool operator==(const PatternDrive&, const PatternDrive&) = default;
+};
+
+// One pseudo-primary input value the search seeded: a mapped scan cell's Q net
+// and the value PODEM gave it. X means the search left the PPI unassigned, a
+// don't-care never substituted with a 0 or 1 (architecture 12.4).
+struct PatternPpi {
+    std::string name;
+    sim::Logic4 value = sim::Logic4::X;
+
+    friend bool operator==(const PatternPpi&, const PatternPpi&) = default;
 };
 
 // Value of `masked_cycle` for an observation the capture mask leaves alone.
@@ -44,21 +55,27 @@ struct PatternObservation {
     friend bool operator==(const PatternObservation&, const PatternObservation&) = default;
 };
 
-// One pattern: the vector that proves one detected fault, in the frame the run
-// graded. `cycle` indexes the procedure cycle the frame compares in and `group`
-// the group inside that cycle; the set carries the procedure hash, so a pattern
-// never restates the timing.
+// One pattern: the vector that proves one or more detected faults, in the frame
+// the run graded. `cycle` indexes the procedure cycle the frame compares in and
+// `group` the group inside that cycle; the set carries the procedure hash, so a
+// pattern never restates the timing.
 struct Pattern {
     // The collapsed-fault index the pattern was computed for. Stable across runs
     // and thread counts because that list order is deterministic (ADR-011).
     std::uint32_t id = 0;
     sim::Fault fault;
     std::string fault_name;
+    // WP-105 slice 1: the collapsed-fault ids this pattern proves, ascending.
+    // Before compaction that is one id, and `id` is always the lowest covered id.
+    std::vector<std::uint32_t> covers;
     std::uint32_t cycle = 0;
     std::uint32_t group = 0;
     // Top-level inputs in design order. A clock the cycle pulses is still listed;
     // its value is the group's, not the vector's.
     std::vector<PatternDrive> drive;
+    // Seedable PPIs the search assigned, in chain order: the values the load
+    // frame shifts in and a state-seeded replay applies before evaluation.
+    std::vector<PatternPpi> ppi;
     // The design's observation points in declaration order, masked ones included,
     // so the mask is recorded beside the value it suppresses.
     std::vector<PatternObservation> observations;

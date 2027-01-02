@@ -1,0 +1,9 @@
+/* seed corpus: one AND2 cell */
+library (seed) {
+  cell (AND2) {
+    area : 1.0;
+    pin (A) { direction : input; }
+    pin (B) { direction : input; }
+    pin (Y) { direction : output; function : "A * B"; }
+  }
+}

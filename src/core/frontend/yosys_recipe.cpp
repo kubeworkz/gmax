@@ -469,6 +469,9 @@ std::string yosys_recipe_script(const YosysOptions& options, const std::string_v
         }
         script += "\n";
     }
+    for (const std::string& liberty : options.liberty_files) {
+        script += "read_liberty -lib " + quote_script(liberty) + "\n";
+    }
     script += "read_verilog -sv " + quote_script(options.netlist) + "\n";
     // hierarchy takes a module name, not a path: quoting it makes the quotes
     // part of the name. Netlist and library paths are quoted above.
@@ -525,6 +528,18 @@ YosysResult elaborate_with_yosys(const YosysOptions& options) {
             return result;
         }
         resolved.libraries.push_back(path.generic_string());
+    }
+    resolved.liberty_files.clear();
+    for (const std::string& liberty : options.liberty_files) {
+        const std::filesystem::path path = absolute_path(liberty);
+        if (!std::filesystem::exists(path, filesystem_error)) {
+            Diagnostic diagnostic;
+            diagnostic.code = DiagnosticCode::IoError;
+            diagnostic.message = "liberty file '" + path.string() + "' does not exist";
+            result.diagnostics.push_back(std::move(diagnostic));
+            return result;
+        }
+        resolved.liberty_files.push_back(path.generic_string());
     }
 
     std::filesystem::path work = options.work_directory;
@@ -616,7 +631,8 @@ YosysResult elaborate_with_yosys(const YosysOptions& options) {
         return result;
     }
 
-    ImportResult imported = import_yosys_json(json, options.top, {}, options.expected_cells);
+    ImportResult imported =
+        import_yosys_json(json, options.top, options.library_design, options.expected_cells);
     normalize_design_source_paths(imported.design, resolved);
     result.design = std::move(imported.design);
     result.counts = std::move(imported.counts);

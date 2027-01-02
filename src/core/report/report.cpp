@@ -246,7 +246,7 @@ std::string_view logic4_token(const sim::Logic4 value) {
 
 std::string patterns_json(const pattern::PatternSet& set) {
     std::ostringstream out;
-    out << "{\"schema\":\"gmax-patterns-1\"";
+    out << "{\"schema\":\"gmax-patterns-2\"";
     out << ",\"capture\":{\"hash\":\"" << set.capture_hash << "\",\"masked_domains\":[";
     for (std::size_t index = 0; index < set.masked_domains.size(); ++index) {
         if (index != 0) {
@@ -264,6 +264,14 @@ std::string patterns_json(const pattern::PatternSet& set) {
         out << "{\"id\":" << pattern.id << ",\"fault\":{\"net\":" << pattern.fault.net
             << ",\"name\":" << json_string(pattern.fault_name)
             << ",\"stuck\":" << (pattern.fault.stuck == sim::StuckValue::One ? 1 : 0) << '}';
+        out << ",\"covers\":[";
+        for (std::size_t cover = 0; cover < pattern.covers.size(); ++cover) {
+            if (cover != 0) {
+                out << ',';
+            }
+            out << pattern.covers[cover];
+        }
+        out << ']';
         out << ",\"cycle\":" << pattern.cycle << ",\"group\":" << pattern.group;
         out << ",\"drive\":[";
         for (std::size_t drive = 0; drive < pattern.drive.size(); ++drive) {
@@ -272,6 +280,14 @@ std::string patterns_json(const pattern::PatternSet& set) {
             }
             out << "{\"name\":" << json_string(pattern.drive[drive].name) << ",\"value\":\""
                 << logic4_token(pattern.drive[drive].value) << "\"}";
+        }
+        out << "],\"ppi\":[";
+        for (std::size_t seed = 0; seed < pattern.ppi.size(); ++seed) {
+            if (seed != 0) {
+                out << ',';
+            }
+            out << "{\"name\":" << json_string(pattern.ppi[seed].name) << ",\"value\":\""
+                << logic4_token(pattern.ppi[seed].value) << "\"}";
         }
         out << "],\"observations\":[";
         for (std::size_t point = 0; point < pattern.observations.size(); ++point) {
@@ -298,7 +314,7 @@ std::string patterns_json(const pattern::PatternSet& set) {
 std::string manifest_json(const RunManifest& manifest) {
     const CoverageSummary& summary = manifest.summary;
     std::ostringstream out;
-    out << "{\"schema\":\"gmax-run-manifest-4\"";
+    out << "{\"schema\":\"gmax-run-manifest-5\"";
     out << ",\"tool\":{\"name\":\"gmax\",\"version\":" << json_string(manifest.tool_version) << '}';
     out << ",\"command\":\"run_atpg\"";
     out << ",\"design\":{\"name\":" << json_string(manifest.design)
@@ -343,12 +359,40 @@ std::string manifest_json(const RunManifest& manifest) {
     out << "}}";
     out << ",\"coverage\":{\"path\":" << json_string(manifest.coverage_path) << ",\"hash\":\""
         << hex32(manifest.coverage_hash) << "\",\"algorithm\":\"crc32\"}";
-    // ADR-013 section 6: only a run whose capture mask removed an observation writes
-    // a pattern report, so the object is absent rather than empty everywhere else.
+    // WP-105 slice 1: every run writes a pattern report, so the manifest always
+    // names it and records the frame count beside the pattern count.
     if (!manifest.patterns_path.empty()) {
         out << ",\"patterns\":{\"path\":" << json_string(manifest.patterns_path) << ",\"hash\":\""
             << hex32(manifest.patterns_hash)
-            << "\",\"algorithm\":\"crc32\",\"count\":" << manifest.pattern_count << '}';
+            << "\",\"algorithm\":\"crc32\",\"count\":" << manifest.pattern_count
+            << ",\"frames\":" << manifest.pattern_frames << '}';
+    }
+    // WP-106: a masked run exports the recorded set as STIL beside the pattern
+    // report, recorded with the same path/hash/count shape.
+    if (!manifest.stil_path.empty()) {
+        out << ",\"stil\":{\"path\":" << json_string(manifest.stil_path) << ",\"hash\":\""
+            << hex32(manifest.stil_hash)
+            << "\",\"algorithm\":\"crc32\",\"count\":" << manifest.stil_count << '}';
+    }
+    if (!manifest.wgl_path.empty()) {
+        out << ",\"wgl\":{\"path\":" << json_string(manifest.wgl_path) << ",\"hash\":\""
+            << hex32(manifest.wgl_hash) << "\",\"algorithm\":\"crc32\"}";
+    }
+    if (!manifest.tester_path.empty()) {
+        out << ",\"tester\":{\"path\":" << json_string(manifest.tester_path) << ",\"hash\":\""
+            << hex32(manifest.tester_hash) << "\",\"algorithm\":\"crc32\"}";
+    }
+    if (!manifest.faultsim_path.empty()) {
+        out << ",\"fault_simulation\":{\"path\":" << json_string(manifest.faultsim_path)
+            << ",\"hash\":\"" << hex32(manifest.faultsim_hash) << "\",\"algorithm\":\"crc32\"}";
+    }
+    if (!manifest.uncovered_path.empty()) {
+        out << ",\"uncovered\":{\"path\":" << json_string(manifest.uncovered_path) << ",\"hash\":\""
+            << hex32(manifest.uncovered_hash) << "\",\"algorithm\":\"crc32\"}";
+    }
+    if (!manifest.compression_path.empty()) {
+        out << ",\"compression\":{\"path\":" << json_string(manifest.compression_path)
+            << ",\"hash\":\"" << hex32(manifest.compression_hash) << "\",\"algorithm\":\"crc32\"}";
     }
     out << ",\"options\":{\"max_backtracks\":" << manifest.budget.max_backtracks
         << ",\"max_time_ms\":" << manifest.budget.max_time_ms << ",\"threads\":" << manifest.threads
